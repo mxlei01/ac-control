@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Wi-Fi Auto-Reconnect Watchdog every 2 minutes
+
+[Timer]
+# Each run is one check; ac-wifi-watchdog.service restarts wlan0 only after 3 failed checks in a row.
+OnBootSec=2min
+OnUnitActiveSec=2min
+Unit=ac-wifi-watchdog.service
+
+[Install]
+WantedBy=timers.target

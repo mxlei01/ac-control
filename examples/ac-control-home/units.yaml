@@ -1,0 +1,49 @@
+# Home-specific Mitsubishi AC unit definitions
+# Loaded from AC_CONTROL_HOME/units.yaml
+#
+# Replace `host` and `port` for each unit: a Pi set up by rpi-bootstrap.sh listens on port 8081.
+# The sample uses loopback ports 8081 and 8082 so two local mock agents can run side by side.
+# The agent only answers a `host` that is an IP address, a single-label name, or a name ending in
+# .local, .lan, .home, .home.arpa, .internal or .localdomain. List any other name in the Pi's
+# RPI_AGENT_ALLOWED_HOSTS environment variable, or every request gets HTTP 403.
+# This file is the source of truth: a unit removed here is disabled on the next sync (its logs
+# are kept), and a sync with an invalid value stops with an error naming the entry and field.
+# Quote text values such as "|", "OFF" or "22:30"; unquoted YAML reads them differently.
+
+settings:
+  home_name: "Home Climate Control"
+  display_temp_unit: "C"  # "C" or "F"
+  poll_interval_seconds: 15
+
+units:
+  - slug: "living-room"
+    name: "Living Room AC"
+    room: "Living Room"
+    model: "Mitsubishi MSZ-GL12NA"
+    host: "127.0.0.1"
+    port: 8081
+    serial_port: "/dev/serial0"
+    led_gpio: 17
+    enabled: true
+    defaults:
+      mode: "COOL"
+      target_temp: 22.5
+      fan_speed: "AUTO"
+      vane: "AUTO"
+      wide_vane: "|"
+
+  - slug: "master-bedroom"
+    name: "Master Bedroom AC"
+    room: "Master Bedroom"
+    model: "Mitsubishi MSZ-GL09NA"
+    host: "127.0.0.1"
+    port: 8082
+    serial_port: "/dev/serial0"
+    led_gpio: 17
+    enabled: true
+    defaults:
+      mode: "COOL"
+      target_temp: 21.0
+      fan_speed: "QUIET"
+      vane: "2"
+      wide_vane: "|"

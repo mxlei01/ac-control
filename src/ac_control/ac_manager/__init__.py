@@ -1,0 +1,1 @@
+"""AC Manager Django Application."""

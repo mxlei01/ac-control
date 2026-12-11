@@ -1,0 +1,19 @@
+[project]
+name = "ac-control-home"
+version = "0.1.0"
+description = "Private home configuration and VM deployment for Mitsubishi CN105 AC Control."
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "ac-control[webui]>=0.1.0",
+]
+
+[tool.uv]
+required-version = ">=0.13.6"
+package = false
+
+[tool.uv.sources]
+# Pulls the public ac-control package directly from GitHub on the Ubuntu VM.
+ac-control = { git = "https://github.com/mxlei01/ac-control.git" }
+# For local development against a sibling ../ac-control checkout, swap to:
+# ac-control = { path = "../ac-control", editable = true }

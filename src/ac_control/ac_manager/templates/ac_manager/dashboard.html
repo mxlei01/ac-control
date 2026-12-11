@@ -1,0 +1,68 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{{ meta.home_name }} — Mitsubishi CN105 WebUI</title>
+  <link rel="stylesheet" href="{% static 'ac_manager/style.css' %}">
+</head>
+<body data-temp-unit="{{ meta.display_temp_unit }}">
+  <header class="topbar">
+    <div class="topbar-brand">
+      <h1>{{ meta.home_name }}</h1>
+      <p class="subtitle">
+        Mitsubishi CN105 • Raspberry Pi Zero 2 W Nodes • Single-Worker SQLite
+        <span class="config-badge" title="Active AC_CONTROL_HOME directory">{{ meta.config_dir }}</span>
+      </p>
+    </div>
+    <div class="topbar-actions">
+      <button id="btn-unit-toggle" class="btn btn-secondary" type="button">
+        Unit: <strong id="label-temp-unit">{{ meta.display_temp_unit }}</strong>
+      </button>
+      <button id="btn-refresh" class="btn btn-secondary" type="button">Refresh Status</button>
+      <button id="btn-ota-all" class="btn btn-secondary" type="button" title="Push latest rpi_agent/*.py Over-The-Air to all Raspberry Pi Zero 2 W units">
+        OTA Update All RPi
+      </button>
+      <button id="btn-sync-config" class="btn btn-primary" type="button">Sync Home Config</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- The live region stays in the page so screen readers announce each new message. -->
+    <div class="notice-area" role="status" aria-live="polite">
+      <div id="notice" class="notice" hidden>
+        <span id="notice-text"></span>
+        <button id="notice-dismiss" class="notice-dismiss" type="button" aria-label="Dismiss message">×</button>
+      </div>
+    </div>
+
+    <section class="units-grid" id="units-grid">
+      <!-- Populated dynamically via app.js from /api/overview -->
+    </section>
+
+    <div class="bottom-panels">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Home Schedules (<code>schedules.yaml</code>)</h2>
+          <p class="panel-note">
+            Listed only, not executed yet: no schedule runner is installed, so nothing changes
+            the air conditioners at these times.
+          </p>
+        </div>
+        <div class="panel-body" id="schedules-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Recent Command &amp; OTA Log</h2>
+        </div>
+        <div class="panel-body" id="logs-list"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="{% static 'ac_manager/app.js' %}"></script>
+</body>
+</html>

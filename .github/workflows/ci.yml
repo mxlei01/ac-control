@@ -1,0 +1,117 @@
+# CI: lint, format, type-check, test and build on PRs and default-branch pushes.
+# Commit subjects and PR titles are checked in commit-convention.yml.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    # A normal run takes a few minutes; a hung step must not hold the runner for GitHub's 6-hour default.
+    timeout-minutes: 20
+    env:
+      DJANGO_DEBUG: "True"
+      DJANGO_SECRET_KEY: "ci-not-a-real-secret"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history: the home-service step below installs this checkout as a Git source, and Git does not
+          # hand out a shallow clone's commits that way (uv lock fails against a shallow checkout).
+          fetch-depth: 0
+
+      - name: Install uv (with cache)
+        # setup-uv publishes only immutable full-version tags (no floating major tag since v8).
+        uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-suffix: "uv-0.13.6"
+
+      - name: Install Python 3.14
+        run: uv python install
+
+      - name: Sync locked dependencies
+        run: uv sync --locked
+
+      - name: Lint (ruff)
+        run: make lint
+
+      - name: Format check (ruff)
+        run: make format-check
+
+      - name: Type check (ty)
+        run: make ty
+
+      - name: Security scan (bandit)
+        run: make bandit
+
+      - name: Tests (pytest)
+        run: make pytest
+
+      - name: Build source distribution and wheel
+        run: make build
+
+      - name: Install and update the private home service on Ubuntu
+        run: |
+          home_origin="$RUNNER_TEMP/home-origin"
+          cp -R examples/ac-control-home "$home_origin"
+          cd "$home_origin"
+          # Resolve the exact public package under test, including commits on PRs.
+          sed -i "s|https://github.com/mxlei01/ac-control.git|file://$GITHUB_WORKSPACE|" pyproject.toml
+          # sed succeeds even when it matches nothing: stop here, or the step installs the public repository instead.
+          grep -Fq "file://$GITHUB_WORKSPACE" pyproject.toml
+          uv lock
+          git init -q
+          git config user.name CI
+          git config user.email ci@localhost
+          git add .
+          git commit -qm "Initial home configuration"
+
+          git clone "$home_origin" "$RUNNER_TEMP/ac-control-home"
+          cd "$RUNNER_TEMP/ac-control-home"
+          cp .env.example .env
+          make install-service
+          systemctl is-enabled ac-webui.service
+          sed -i 's/Home Climate Control/Updated home/' "$home_origin/units.yaml"
+          git -C "$home_origin" commit -qam "Update the home name"
+          make update
+          curl -fsS http://127.0.0.1:8000/api/overview | jq -e '.meta.home_name == "Updated home"'
+
+      - name: Show service logs on deployment failure
+        if: failure()
+        run: sudo journalctl -u ac-webui.service -n 60 --no-pager
+
+  # The Raspberry Pi agent runs on Raspberry Pi OS Python 3.11 (Bookworm) and 3.13 (Trixie) with only
+  # the standard library, so its Django-free tests run on those versions without installing the project.
+  pi-agent-standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.6"
+          enable-cache: false
+
+      - name: Install Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Standalone agent tests (standard library only)
+        run: uv run --no-project --managed-python --python ${{ matrix.python }} python -m unittest discover -s tests/pi_standalone -v

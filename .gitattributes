@@ -1,0 +1,12 @@
+# Text files are stored and checked out with LF line ends on every system: the tests compare committed
+# files byte for byte, and the shell script and systemd units are copied to the Pi as they are.
+* text=auto eol=lf
+# Binary files are stored and checked out as they are. ReportLab writes the two PDFs as ASCII85 text, so without this
+# rule Git would treat them as text: it would show text diffs, merge them line by line and change line ends on commit.
+*.pdf binary
+*.stl binary
+*.3mf binary
+*.blend binary
+*.jpg binary
+# Frames and values recorded by running SwiCago/HeatPump's library: collapsed in pull-request diffs.
+tests/data/swicago/*.txt linguist-generated

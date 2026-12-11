@@ -1,0 +1,33 @@
+# Ubuntu VM systemd unit for a standalone ac-control checkout.
+# Installed via `make install-service` (renders @USER@ / @GROUP@ / @REPO_DIR@ / @UV_DIR@).
+[Unit]
+Description=Mitsubishi AC Control Django WebUI (single-worker Gunicorn + SQLite)
+After=network-online.target
+Wants=network-online.target
+# Never give up restarting (e.g. if the VM boots before the LAN/DHCP is ready)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@REPO_DIR@
+Environment="PATH=@UV_DIR@:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/make start
+Restart=always
+RestartSec=5
+# Longer than Gunicorn's 30-second graceful timeout, so a running request can finish on stop.
+TimeoutStopSec=35
+# Sandboxing that `make start` tolerates. ProtectSystem=full keeps /usr, /boot and /etc read-only
+# but leaves the home directory writable: the checkout, its .venv, the uv cache and the SQLite
+# database live there, so ProtectHome= is deliberately not set. `make start` never uses sudo.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

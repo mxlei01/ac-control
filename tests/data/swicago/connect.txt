@@ -1,0 +1,17 @@
+# Recorded by running SwiCago/HeatPump's library (commit dc898d5ca9579ee50e74a9e334d1a6202aeb0fe8), unchanged,
+# against a simulated indoor unit on 2026-12-04. Data, not code: see README.md in this folder.
+# What SwiCago's connect() did, one line per CONNECT frame it wrote. Columns:
+# case	call	returned	speed	framing	frame written	unit's reply (- for none)
+reply_ok	connect(&Serial)	1	2400	8E1	fc5a013002ca01a8	fc7a0130010054
+no_reply	connect(&Serial)	0	2400	8E1	fc5a013002ca01a8	-
+no_reply	connect(&Serial)	0	9600	8E1	fc5a013002ca01a8	-
+reply_only_at_9600	connect(&Serial)	1	2400	8E1	fc5a013002ca01a8	-
+reply_only_at_9600	connect(&Serial)	1	9600	8E1	fc5a013002ca01a8	fc7a0130010054
+ack_bad_checksum	connect(&Serial)	0	2400	8E1	fc5a013002ca01a8	fc7a0130010055
+ack_bad_checksum	connect(&Serial)	0	9600	8E1	fc5a013002ca01a8	-
+settings_frame_instead	connect(&Serial)	0	2400	8E1	fc5a013002ca01a8	fc620130100200000103090000000003ac000000009f
+settings_frame_instead	connect(&Serial)	0	9600	8E1	fc5a013002ca01a8	-
+noise_then_ack	connect(&Serial)	1	2400	8E1	fc5a013002ca01a8	0013fc7a0130010054
+ack_length_0	connect(&Serial)	1	2400	8E1	fc5a013002ca01a8	fc7a01300055
+ack_other_data	connect(&Serial)	1	2400	8E1	fc5a013002ca01a8	fc7a013001ff55
+explicit_2400_no_reply	connect(&Serial, 2400)	0	2400	8E1	fc5a013002ca01a8	-

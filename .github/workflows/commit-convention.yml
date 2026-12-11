@@ -1,0 +1,70 @@
+# Every commit subject and PR title must follow "Issue #N: <summary>" (the check matches the form; it does not ask
+# GitHub whether the issue exists). GitHub uses the PR title as the squash-merge subject, so a title edit re-runs the
+# check. This lives in its own workflow so that editing a PR title does not cancel or re-run the full CI workflow.
+name: Commit convention
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+# A newer run replaces an older one for the same PR. Each push run checks only its own before..after
+# range, so every push gets its own group and is never cancelled.
+concurrency:
+  group: commit-convention-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  commit-convention:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 'PR title follows "Issue #N: <summary>"'
+        if: github.event_name == 'pull_request'
+        # The title is passed through the environment, never interpolated into the script.
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! printf '%s\n' "$TITLE" | grep -qE '^Issue #[0-9]+: [^[:space:]]'; then
+            echo "::error::The PR title does not follow 'Issue #N: <summary>'"
+            printf 'Title: %s\n' "$TITLE"
+            exit 1
+          fi
+
+      - name: 'Commits follow "Issue #N: <summary>"'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif [ -n "$PUSH_BEFORE" ] && [ -n "${PUSH_BEFORE//0/}" ] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+            range="$PUSH_BEFORE..$PUSH_AFTER"
+          else
+            # A new branch, or a force push whose old tip is gone: there is no range to compare.
+            echo "No previous commit to compare against; skipping the commit check."
+            exit 0
+          fi
+          # Real merge commits are skipped; any other subject, including "Merge ...", must follow the rule.
+          commits="$(git log --no-merges --format='%h %s' "$range")"
+          bad=0
+          while read -r sha subject; do
+            [ -n "$sha" ] || continue
+            if ! printf '%s\n' "$subject" | grep -qE '^Issue #[0-9]+: [^[:space:]]'; then
+              echo "::error::Commit $sha does not follow 'Issue #N: <summary>'"
+              printf 'Subject: %s\n' "$subject"
+              bad=1
+            fi
+          done <<< "$commits"
+          exit $bad

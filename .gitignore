@@ -1,0 +1,64 @@
+.idea
+.vscode/
+__pycache__
+*.pyc
+*.bak
+*.swp
+*~
+.DS_Store
+.venv/
+venv/
+logs/
+*.log
+*.db
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+.coverage
+.coverage.*
+htmlcov/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# All dotenv files hold credentials or local overrides — never commit.
+.env
+.env.*
+!.env.example
+
+# Private home configuration repo if placed inside workspace
+/ac-control-home/
+
+# Local working notes for coding agents (kept locally, never committed)
+AGENTS.md
+CLAUDE.md
+.claude/
+
+# Local credential files (never committed)
+.cf-token
+
+# Strays from tools run in the working folder: Bambu Studio's command line writes result.json into the current
+# directory (enclosure/slice_project.py runs it in a scratch folder instead), and Blender keeps the previous save of
+# a .blend file as .blend1.
+result.json
+*.blend1
+
+# The earlier Pi-only shell, superseded by the case and not for printing: enclosure/generate_shell.py, which the case
+# scripts import for its helpers, still draws it into enclosure/output/ when it is run on its own.
+/enclosure/output/ac_control_*.stl
+/enclosure/output/ac_control_shell.blend
+
+# Agent OTA backup (written next to the agent modules when an OTA update targets this checkout)
+.ota-prev/
+
+# Copies of other people's web pages (write-ups, distributor product pages) that someone keeps for their own
+# reference. They are not this project's to redistribute, so they never go into the repository: the documents link
+# the original pages instead (docs/README.md, "Sources"). Git leaves out everything in docs/datasheets/, and
+# everything in docs/references/ except the code/ folder: a PDF, a saved web page with its _files folder, a
+# screenshot, whatever its name or type.
+/docs/datasheets/
+/docs/references/*
+!/docs/references/code/

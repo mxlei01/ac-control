@@ -1,0 +1,62 @@
+[Unit]
+Description=Mitsubishi CN105 Raspberry Pi Zero 2 W Agent
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/opt/ac-control
+Environment="RPI_AGENT_HOST=0.0.0.0"
+Environment="RPI_AGENT_PORT=8081"
+Environment="RPI_AGENT_SERIAL=/dev/serial0"
+# CN105 serial speed: 2400 or 9600 baud (always 8E1). The agent refuses to start with any other value and never
+# changes the speed by itself. Public reports put the MSZ-GL family at 2400, the default here. For an indoor unit
+# that answers only at 9600 (public reports name MSZ-GC, MSZ-GA, MSZ-GB, MSZ-HR and SEZ-KD among others), set it in
+# /etc/default/ac-rpi-agent (EnvironmentFile= below) instead of editing this file.
+Environment="RPI_AGENT_BAUD=2400"
+Environment="RPI_AGENT_LED_PIN=17"
+# The agent answers only Host headers that are IP addresses, localhost, single-label names or names ending in
+# .local, .lan, .home, .home.arpa, .internal or .localdomain. To allow another name, add it in a drop-in
+# (sudo systemctl edit ac-rpi-agent.service): Environment="RPI_AGENT_ALLOWED_HOSTS=ac-living-room.example.net"
+# lgpio (gpiozero's first pin factory) creates its notification FIFO in LG_WD, or else in the
+# working directory, which pi cannot write, as soon as it is imported, even though the agent drives
+# only the LED output. Without a writable LG_WD the LED can fall back to virtual GPIO. systemd
+# creates /run/ac-rpi-agent for pi on every start.
+RuntimeDirectory=ac-rpi-agent
+Environment="LG_WD=/run/ac-rpi-agent"
+# /etc/default/ac-rpi-agent holds this Pi's serial speed and nothing else: the 9600 command below replaces the whole
+# file and the 2400 command removes it, so keep no other setting there. systemd reads the file at every start, before
+# the sandbox below applies, and its setting overrides the Environment= lines above, so a change needs only a restart
+# (no daemon-reload, no drop-in). The leading "-" lets the agent start with its defaults when the file does not
+# exist. Nothing in this repository writes or removes it, so it survives rpi-bootstrap.sh and make deploy-rpi; it
+# lives on the Pi's card, and a re-flashed or replacement Pi starts at 2400 again. Only after every wiring check, and
+# after looking again at the two UART wires on the Pi (blue on pin 8, green on pin 10), try 9600 from your computer:
+#   ssh -t pi@<pi> 'echo RPI_AGENT_BAUD=9600 | sudo tee /etc/default/ac-rpi-agent && sudo systemctl restart ac-rpi-agent.service'
+# wait about 10 seconds (the agent answers HTTP only after it has opened the port and tried the handshake), then
+#   curl http://<pi>:8081/api/health
+# shows "baudrate": 9600. Back to 2400:
+#   ssh -t pi@<pi> 'sudo rm /etc/default/ac-rpi-agent && sudo systemctl restart ac-rpi-agent.service'
+EnvironmentFile=-/etc/default/ac-rpi-agent
+# If an OTA update left modules that no longer import, copy back the files the agent saved in
+# .ota-prev before it replaced them. The "-" prefix means this step never blocks the start.
+ExecStartPre=-/bin/sh -c 'cd /opt/ac-control && /usr/bin/python3 -c "import rpi_agent.server" && exit 0; \
+    set -- /opt/ac-control/rpi_agent/.ota-prev/*.py; [ -f "$$1" ] || exit 0; \
+    echo "rpi_agent failed to import; restoring the files saved in .ota-prev" >&2; \
+    cp -p "$$@" /opt/ac-control/rpi_agent/'
+ExecStart=/usr/bin/python3 -m rpi_agent.server
+# The agent restarts itself (for example after an OTA update) by exiting; systemd starts it again.
+Restart=always
+RestartSec=3
+# Sandboxing. The agent writes only its code directory (OTA files and .ota-prev) and
+# /run/ac-rpi-agent. ProtectSystem=strict leaves /dev (serial0, gpiochip) and /sys writable.
+# NoNewPrivileges blocks sudo and other setuid programs; the agent does not need them.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/ac-control/rpi_agent
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

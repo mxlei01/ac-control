@@ -1,0 +1,27 @@
+# Optional home schedules loaded from AC_CONTROL_HOME/schedules.yaml
+#
+# Schedules are listed on the dashboard but not executed yet: there is no schedule runner.
+# A schedule removed here is deleted on the next sync. Quote times such as "22:30": unquoted,
+# YAML reads them as numbers and the sync rejects them. Supported action keys are power
+# ("ON"/"OFF"), mode, target_temp, fan_speed and vane.
+
+schedules:
+  - name: "Bedroom Night Quiet Cool"
+    unit_slug: "master-bedroom"
+    time: "22:30"
+    days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    enabled: true
+    action:
+      power: "ON"
+      mode: "COOL"
+      target_temp: 20.5
+      fan_speed: "QUIET"
+      vane: "2"
+
+  - name: "Bedroom Morning Off"
+    unit_slug: "master-bedroom"
+    time: "07:30"
+    days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    enabled: true
+    action:
+      power: "OFF"

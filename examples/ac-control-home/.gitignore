@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.log
+.ruff_cache/
+.pytest_cache/
+
+# Secrets & local overrides — never commit plaintext .env
+.env
+.env.*
+!.env.example
+
+AGENTS.md
+CLAUDE.md
+.claude/
+notes/

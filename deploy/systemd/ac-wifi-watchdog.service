@@ -1,0 +1,24 @@
+[Unit]
+Description=Wi-Fi Auto-Reconnect Watchdog for Headless Raspberry Pi Zero 2 W
+After=network.target
+
+[Service]
+Type=oneshot
+# Checks the gateway of the wlan0 default route. A gateway that drops ping but answers ARP still
+# counts as reachable. The radio is cycled only after 3 consecutive failed checks (about 6 minutes
+# with the 2-minute timer), then at most every 15 checks while the link stays down. The failure
+# count lives in /run, so it starts again at zero after a reboot.
+ExecStart=/bin/sh -c 'ip link show wlan0 >/dev/null 2>&1 || exit 0; \
+    count_file=/run/ac-wifi-watchdog.failures; \
+    set -- $$(ip -4 route show default dev wlan0); gw=""; \
+    [ "$$1" = default ] && [ "$$2" = via ] && gw=$$3; \
+    if [ -n "$$gw" ] && { ping -c 3 -w 10 "$$gw" >/dev/null 2>&1 || \
+        ip neigh show "$$gw" dev wlan0 | grep -q REACHABLE; }; then rm -f "$$count_file"; exit 0; fi; \
+    failures=$$(cat "$$count_file" 2>/dev/null); \
+    case "$$failures" in ""|*[!0-9]*) failures=0;; esac; \
+    failures=$$((failures + 1)); echo "$$failures" > "$$count_file"; \
+    if [ "$$failures" -lt 3 ] || [ $$(( (failures - 3) %% 15 )) -ne 0 ]; then \
+        logger -t ac-wifi-watchdog "Gateway $${gw:-of wlan0} unreachable ($$failures consecutive checks)"; exit 0; fi; \
+    logger -t ac-wifi-watchdog "Gateway $${gw:-of wlan0} unreachable for $$failures consecutive checks, restarting wlan0"; \
+    if command -v nmcli >/dev/null 2>&1; then nmcli radio wifi off && sleep 2 && nmcli radio wifi on; \
+    else ip link set wlan0 down && sleep 2 && ip link set wlan0 up; fi'

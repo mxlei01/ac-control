@@ -1,0 +1,4 @@
+# Reference list only. deploy/rpi-bootstrap.sh installs these as Raspberry Pi OS apt packages
+# (python3-serial, python3-gpiozero) and does not read this file.
+pyserial>=3.5
+gpiozero>=2.0.1

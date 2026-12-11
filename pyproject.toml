@@ -1,0 +1,135 @@
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "ac-control"
+version = "0.1.8"
+description = "A CN105 controller for Mitsubishi Electric indoor units: Raspberry Pi Zero 2 W nodes and a single-worker Django + SQLite WebUI."
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+license = "MIT AND BSD-2-Clause"
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md", "src/ac_control/mitsi/LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+webui = [
+    "django>=6.1.1",
+    "gunicorn>=25.1.0",
+    "pyyaml>=6.0.3",
+    "whitenoise>=6.12.0",
+]
+rpi = [
+    "pyserial>=3.5",
+    "gpiozero>=2.0.1",
+]
+all = [
+    "ac-control[webui,rpi]",
+]
+
+[project.urls]
+Source = "https://github.com/mxlei01/ac-control"
+Issues = "https://github.com/mxlei01/ac-control/issues"
+
+[project.scripts]
+ac-control-webui = "ac_control.cli:webui_main"
+ac-control-manage = "ac_control.cli:manage_main"
+ac-control-agent = "ac_control.cli:agent_main"
+ac-control-smoke = "ac_control.cli:smoke_main"
+
+[dependency-groups]
+dev = [
+    "ac-control[webui]",
+    "pyserial>=3.5",
+    "bandit>=1.8.0",
+    "pytest>=8.3.0",
+    "pytest-cov>=6.0.0",
+    "pytest-django>=4.9.0",
+    "pytest-timeout>=2.4.0",
+    "ruff>=0.9.0",
+    "safety>=3.2.0",
+    "ty>=0.0.1a0",
+    "django-stubs>=5.1.0",
+    "django-stubs-ext>=5.1.0",
+    "reportlab>=4.0.0",
+    "types-pyyaml>=6.0.12",
+]
+
+[tool.uv]
+required-version = ">=0.13.6"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "ac_control.webui.settings"
+pythonpath = ["src"]
+# deploy/tests checks the shell, systemd, Makefile and CI files against sample inputs.
+testpaths = ["tests", "deploy/tests"]
+# pytest-timeout fails a test that runs longer than this and prints every thread's stack, so a deadlock
+# (for example a lock taken twice) cannot hang `make pytest` or CI. The slowest test takes about 2 s.
+timeout = 120
+
+[tool.ty.src]
+include = ["src", "tests", "deploy/tests"]
+exclude = [
+    "src/ac_control/ac_manager/migrations/**",
+]
+
+[tool.ty.environment]
+extra-paths = ["src"]
+
+[tool.django-stubs]
+django_settings_module = "ac_control.webui.settings"
+
+[tool.bandit]
+# Only `import subprocess` is skipped project-wide; urlopen calls carry their own `# nosec B310`.
+skips = ["B404"]
+# docs/references/code holds third-party code saved as a reference; this project never runs it.
+exclude_dirs = ["*venv*", "docs/references/code"]
+
+[tool.ruff]
+lint.select = ["E", "F", "PL", "D", "C90"]
+lint.ignore = [
+    "D202",
+    "D213",
+    "D407",
+    "D203",
+    "D406",
+    "D107",
+    "PLR2004",
+    "PLR0915",
+    "PLR0912",
+    "C901",
+    "PLR0913",
+    "PLR0917",
+    "PLR0911",
+    "PLC0415",
+]
+lint.unfixable = []
+lint.exclude = [
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".hg",
+    ".nox",
+    ".pants.d",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    "__pypackages__",
+    "_build",
+    "buck-out",
+    "build",
+    "dist",
+    "node_modules",
+    "venv",
+    "**/migrations/*",
+]
+lint.per-file-ignores = {"tests/**" = ["PLR2004", "D100", "D102", "D103"], "deploy/tests/**" = ["PLR2004"]}
+line-length = 120
+target-version = "py314"
+# Third-party code saved unchanged as a reference (docs/references/code/README.md): never linted or reformatted.
+extend-exclude = ["docs/references/code"]
+# The Pi agent and its Django-free tests run on Raspberry Pi OS Python 3.11 (Bookworm) and 3.13 (Trixie).
+per-file-target-version = {"src/ac_control/rpi_agent/**" = "py311", "tests/pi_standalone/**" = "py311"}
