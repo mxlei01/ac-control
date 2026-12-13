@@ -55,9 +55,7 @@ SCREW_KEEP_OUT: float = 3.0
 # A hole whose centre is this close to a module's outline cannot be soldered once the module is on.
 BODY_MARGIN: float = 0.8
 
-# Specification section 11: the pages in order, with the cable before the meter checks, as the work goes. Page 11's
-# job was split after the last reading: installing and the first power stay on page 11, and commissioning and
-# troubleshooting move to page 12, so that the safety steps the readers asked for fit.
+# Test the buck and the Pi on the bench before fitting F1. Retest the cable before connecting to CN105.
 SPEC_PAGE_KEYS: tuple[str, ...] = (
     "overview",
     "circuit",
@@ -73,6 +71,10 @@ SPEC_PAGE_KEYS: tuple[str, ...] = (
     "solder-cores",
     "meter-checks",
     "assembly",
+    "bench-supply",
+    "bench-load",
+    "fuse",
+    "fuse-check",
     "install",
     "wires-on",
     "commissioning",
@@ -88,7 +90,8 @@ SPEC_CN105: tuple[tuple[int, str, str, str], ...] = (
 )
 # Specification section 1.2. The level converter's two GND pads are joined on the module.
 SPEC_NETS: dict[str, frozenset[str]] = {
-    "VIN": frozenset({"CN105.1", "BUCK.Vin"}),
+    "12V_IN": frozenset({"CN105.1", "F1.in"}),
+    "VIN": frozenset({"F1.out", "BUCK.Vin"}),
     "5V_PI": frozenset({"BUCK.5V", "PI.4"}),
     "GND": frozenset({"CN105.2", "BUCK.GND", "LLC.GND_LV", "LLC.GND_HV", "PI.6"}),
     "5V_HV": frozenset({"CN105.3", "LLC.HV"}),
@@ -133,7 +136,7 @@ SPEC_HOLES: dict[str, str] = {
     "PI.4": "A11",
     "PI.11": "I9",
     "PI.9": "J16",
-    "CN105.1": "C12",
+    "F1.out": "C12",
     "CN105.2": "C10",
     "CN105.3": "J5",
     "CN105.4": "H4",
@@ -193,20 +196,20 @@ SPEC_SOLDER_ORDER: tuple[str, ...] = (
     "H4",
     "J3",
 )
-# Specification sections 2.1 and 2.2 as confirmed against the case: Pi pin -> (hole, colour, cut length) and
-# CN105 pin -> (hole, free core length). Pins 6, 4 and 9 and the white and blue cores were longer than specified.
+# Pi pin -> (hole, colour, length including housing) and CN105 pin -> (hole, free core length).
+# Both measurements include the stripped end through the board.
 CONFIRMED_WIRES: dict[int, tuple[str, str, float]] = {
-    1: ("A5", "purple", 60.0),
-    4: ("A11", "orange", 70.0),
-    6: ("A10", "black", 70.0),
-    8: ("A3", "blue", 60.0),
-    9: ("J16", "brown", 110.0),
-    10: ("A4", "green", 60.0),
-    11: ("I9", "grey", 90.0),
+    1: ("A5", "purple", 75.0),
+    4: ("A11", "orange", 85.0),
+    6: ("A10", "black", 85.0),
+    8: ("A3", "blue", 65.0),
+    9: ("J16", "brown", 125.0),
+    10: ("A4", "green", 65.0),
+    11: ("I9", "grey", 100.0),
 }
 CONFIRMED_CORES: dict[int, tuple[str, float]] = {
-    1: ("C12", 50.0),
-    2: ("C10", 50.0),
+    1: ("C12", 55.0),
+    2: ("C10", 55.0),
     3: ("J5", 105.0),
     4: ("H4", 105.0),
     5: ("J3", 105.0),
@@ -298,7 +301,9 @@ def check_board(terminals: dict[str, str]) -> list[str]:
     # The level converter's two GND pads are joined on the module itself.
     parent[find(strip(terminals["LLC.GND_LV"]))] = find(strip(terminals["LLC.GND_HV"]))
     groups: dict[str, set[tuple[int, str]]] = {
-        net: {find(strip(terminals[member])) for member in members} for net, members in SPEC_NETS.items()
+        net: {find(strip(terminals[member])) for member in members}
+        for net, members in SPEC_NETS.items()
+        if net != "12V_IN"  # Only the output of the inline fuse reaches the board.
     }
     for net, roots in groups.items():
         if len(roots) > 1:
@@ -315,9 +320,9 @@ def check_board(terminals: dict[str, str]) -> list[str]:
         ]
         if sharing:
             errors.append(f"{terminal} must stay alone but shares copper with {', '.join(sorted(sharing))}")
-    twelve: tuple[int, str] = strip(terminals["CN105.1"])
+    twelve: tuple[int, str] = strip(terminals["F1.out"])
     on_twelve: set[str] = {terminal for terminal, hole in terminals.items() if strip(hole) == twelve}
-    if on_twelve != {"CN105.1", "BUCK.Vin"}:
+    if on_twelve != {"F1.out", "BUCK.Vin"}:
         errors.append(f"the +12 V strip holds {sorted(on_twelve)}, not just the red core and the buck's Vin")
     for part in ("R1", "LED"):
         ends: list[str] = [hole for terminal, hole in terminals.items() if terminal.startswith(f"{part}.")]
@@ -426,7 +431,7 @@ def test_committed_guide_pdf_matches_a_build_through_another_zlib_level(
     """A build through zlib level 1 has other bytes than the committed PDF, and holds the same document.
 
     With the zlib the tests usually run with, a fresh build equals the committed PDF byte for byte, and `same_pdf`
-    never has to decode it. This build makes it decode the real file: all of its 171 objects.
+    never has to decode it. This build makes it decode the real file: all of its 185 objects.
 
     Args:
         tmp_path: Per-test temporary directory.
@@ -442,7 +447,7 @@ def test_committed_guide_pdf_matches_a_build_through_another_zlib_level(
     fresh: bytes = load_generator().generate_pdf(tmp_path / "guide.pdf").read_bytes()
     assert fresh != committed
     assert same_pdf(fresh, committed) is True
-    assert len(decoded_pdf(committed).objects) == 171
+    assert len(decoded_pdf(committed).objects) == 185
 
 
 # A one-page PDF laid out as ReportLab writes one: its objects one after the other, the page's content through the
@@ -644,13 +649,13 @@ def test_same_pdf_is_true_for_a_page_reportlab_writes_through_zlib_at_levels_1_a
     assert same_pdf(fast, small) is True
 
 
-def test_page_table_lists_the_eighteen_pages_in_chronological_order() -> None:
+def test_page_table_lists_the_twenty_two_pages_in_chronological_order() -> None:
     """One table holds every page's key, number, title and subtitle; cross-references come from it."""
     generator: ModuleType = load_generator()
     pages: tuple[Any, ...] = generator.GUIDE_PAGES
     assert tuple(page.key for page in pages) == SPEC_PAGE_KEYS
-    assert [page.number for page in pages] == list(range(1, 19))
-    assert len(generator.PAGES) == len(pages) == 18
+    assert [page.number for page in pages] == list(range(1, 23))
+    assert len(generator.PAGES) == len(pages) == 22
     assert all(page.title and page.subtitle for page in pages)
     assert generator.page_number("cable") == 11 and generator.page_number("meter-checks") == 13
     assert generator.page_ref("soldering") == "page 8"
@@ -658,22 +663,22 @@ def test_page_table_lists_the_eighteen_pages_in_chronological_order() -> None:
         generator.page_number("bench")
 
 
-def test_committed_pdf_has_the_eighteen_pages_with_the_page_table_titles(tmp_path: Path) -> None:
-    """The committed PDF has eighteen pages, and each page prints its title, subtitle and number from the table.
+def test_committed_pdf_has_the_twenty_two_pages_with_the_page_table_titles(tmp_path: Path) -> None:
+    """The committed PDF has twenty-two pages, and each page prints its title, subtitle and number from the table.
 
     Args:
         tmp_path: Per-test temporary directory.
 
     """
     generator: ModuleType = load_generator()
-    assert pdf_page_count(COMMITTED_PDF) == 18
+    assert pdf_page_count(COMMITTED_PDF) == 22
     for page, recorder in zip(generator.GUIDE_PAGES, record_document(generator, tmp_path), strict=True):
         titles: list[DrawnString] = [
             item for item in recorder.strings if item.font == "Helvetica-Bold" and item.size == 15
         ]
         assert [item.text for item in titles] == [page.title]
         assert recorder.find(page.subtitle), page.key
-        assert recorder.find(f"Page {page.number} of 18"), page.key
+        assert recorder.find(f"Page {page.number} of 22"), page.key
 
 
 def test_no_page_is_a_stub(tmp_path: Path) -> None:
@@ -800,7 +805,7 @@ def test_layout_netlist_checks_out_by_union_find() -> None:
     ("change", "expected"),
     [
         ({"LINK.b": "B9"}, "net GND is not joined"),
-        ({"CN105.1": "C11"}, "nets VIN and 5V_PI are shorted"),
+        ({"F1.out": "C11"}, "nets VIN and 5V_PI are shorted"),
         ({"CN105.4": "J3", "CN105.5": "H4"}, "net UNIT_TX is not joined"),
         ({"PI.6": "A9"}, "net GND is not joined"),
         ({"PI.11": "A12"}, "the +12 V strip holds"),
@@ -904,7 +909,7 @@ def _header_pin(pin: int) -> Point:
 
 
 def test_wire_and_core_lengths_cover_their_routes_through_the_case() -> None:
-    """Each Pi wire is at least its run plus 15 mm and each core its run plus 10 mm, measured along the routes."""
+    """Leave at least 15 mm of jumper slack and 10 mm of core slack after allowing for the terminations."""
     generator: ModuleType = load_generator()
     layout: Any = generator.BOARD_LAYOUT
     assert {wire.pin: (wire.hole, wire.colour, wire.cut_length) for wire in layout.pi_wires} == CONFIRMED_WIRES
@@ -926,18 +931,31 @@ def test_wire_and_core_lengths_cover_their_routes_through_the_case() -> None:
         # The route leaves the board over its column-A edge, 19.05 mm below the board's centre line.
         assert route[-2][1] == pytest.approx(17.0 - 19.05 - 1.0)
         run: float = sum(math.dist(a, b) for a, b in zip(route, route[1:], strict=False)) + wire_rise
-        assert wire.cut_length >= run + 15.0, (wire.pin, run)
+        assert wire.cut_length - 14.0 - 3.0 >= run + 15.0, (wire.pin, run)
     for core in layout.cores:
         route = generator.core_route(core)
         assert route[0] == pytest.approx(hole_xy(core.hole))
         assert route[-1][0] == pytest.approx(jacket_end[0])
         assert abs(route[-1][1] - jacket_end[1]) <= 4.8 / 2
         run = sum(math.dist(a, b) for a, b in zip(route, route[1:], strict=False)) + core_rise
-        assert core.free_length >= run + 10.0, (core.pin, run)
+        assert core.free_length - 3.0 >= run + 10.0, (core.pin, run)
     generator.check_lengths(layout)
-    short: Any = layout._replace(pi_wires=(layout.pi_wires[0]._replace(cut_length=40.0), *layout.pi_wires[1:]))
-    with pytest.raises(ValueError, match="Pi pin 8 wire"):
-        generator.check_lengths(short)
+
+
+def test_wire_check_rejects_cuts_that_spend_the_slack_on_terminations() -> None:
+    """A small shortfall on either lead must block the guide even if the other leads fit."""
+    generator: ModuleType = load_generator()
+    layout: Any = generator.BOARD_LAYOUT
+    # Orange needs 52.65 mm of route, 14 mm of housing, 3 mm through the board and 15 mm slack.
+    wires: tuple[Any, ...] = tuple(
+        wire._replace(cut_length=84.0) if wire.pin == 4 else wire for wire in layout.pi_wires
+    )
+    with pytest.raises(ValueError, match="Pi pin 4 wire"):
+        generator.check_lengths(layout._replace(pi_wires=wires))
+    # Black needs 37.67 mm of route, 3 mm through the board and 10 mm slack.
+    cores: tuple[Any, ...] = tuple(core._replace(free_length=50.0) if core.pin == 2 else core for core in layout.cores)
+    with pytest.raises(ValueError, match="core black"):
+        generator.check_lengths(layout._replace(cores=cores))
 
 
 def test_routes_on_the_board_keep_clear_of_other_holes_modules_and_the_12_v_strip() -> None:
@@ -1468,7 +1486,9 @@ def test_meter_checks_are_the_specifications_k1_to_k12() -> None:
     assert "one row off" not in checks["K5"].catches
     assert "A11 (5 V) to A10 (GND); A5 (3.3 V) to A10" in checks["K6"].check
     assert "A5 to J5 (or the level converter's HV pin)" in checks["K7"].check
-    assert checks["K7"].catches == "5 V reaching the Pi's 3.3 V pin (also a level converter fitted end for end)"
+    assert "A3 to A4, A4 to A5" in checks["K7"].check
+    assert checks["K7"].expect == "no beep on any"
+    assert checks["K7"].catches == "5 V on 3.3 V, TX shorted to RX or RX shorted to 3.3 V"
     assert "red on A3, black on plug contact 5; then red on A4, black on plug contact 4" in checks["K8"].check
     assert checks["K9"].check == (
         "Continuity from the plug to the wire ends, red probe on the plug: plug contact 1 (+12 V), then plug contact "

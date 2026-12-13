@@ -52,8 +52,8 @@ CASE_README: Path = REPO_ROOT / "enclosure" / "README.md"
 # The Markdown documents these tests hold to the guide. The case's README (enclosure/README.md) is the case's own page;
 # it speaks of the Blender program's window, so it is left out of the vocabulary check.
 DOCUMENTS: tuple[Path, ...] = (README, DOCS_README, WIRING, SETUP, DEPLOY_README, EXAMPLE_README)
-# A link to a page of the guide whose label names it ("Guide, page 16: plug the wires onto the Pi and check three
-# pins", "Step 14: ...", "Step 14 — ..."), and prose that names a page after its number ("guide page 5, check the bare
+# A link to a page of the guide whose label names it ("Guide, page 20: plug the wires onto the Pi and check three
+# pins", "Step 18: ...", "Step 18 — ..."), and prose that names a page after its number ("guide page 5, check the bare
 # board" or "guide page 13 (meter checks before any power)").
 GUIDE_LINK: re.Pattern[str] = re.compile(
     r"\[\**([^\]]*?)\**\]\([^)\s]*ac-control-soldering-and-setup-guide\.pdf#page=(\d+)\)"
@@ -72,8 +72,8 @@ CASE_LED_VIEW_ANGLE: float = 15.4
 CASE_LED_BEAM_RADIUS: float = 3.08
 # The two pages round 3 renamed, as the guide worker's report gives their titles.
 RENAMED_PAGES: dict[int, str] = {
-    16: "Step 14: Plug the wires onto the Pi and check three pins",
-    17: "Step 15: Commission, then close the lid and fix the case",
+    20: "Step 18: Plug the wires onto the Pi and check three pins",
+    21: "Step 19: Commission, then close the lid and fix the case",
 }
 
 
@@ -304,7 +304,7 @@ def test_documents_name_each_guide_page_by_its_title(guide: ModuleType) -> None:
         for page, words in _page_names(path.read_text("utf-8")):
             title: str = _short_title(titles[page]).lower()
             assert title.startswith(words.lower()) or words.lower().startswith(title), (_where(path), page, words)
-            # The renamed pages go by their whole new titles (the final safety review of round 3 found page 16
+            # The renamed pages go by their whole new titles (the final safety review of round 3 found page 20
             # named by the first half of its title).
             if page in RENAMED_PAGES:
                 assert words.lower() == title, (_where(path), page, words)
@@ -337,7 +337,7 @@ def test_documents_print_the_guides_lid_sentences(guide: ModuleType) -> None:
 @pytest.mark.parametrize(
     ("path", "heading", "end"),
     [
-        (WIRING, "### The wires onto the Pi, then power with it", "Guide pages 15, 16, 17 and 18"),
+        (WIRING, "### The wires onto the Pi, then power with it", "Guide pages 19, 20, 21 and 22"),
         (SETUP, "## 5. Commissioning at the indoor unit", "From then on the status LED"),
     ],
     ids=["cn105-wiring.md", "rpi-zero-setup-guide.md"],
@@ -629,12 +629,12 @@ DOCUMENT_SAFETY_SENTENCES: tuple[tuple[Path, str], ...] = (
     ),
     (
         WIRING,
-        "(page 15): unit off with its remote and vane closed, breaker OFF with a note taped over it + 5 min wait, plug "
+        "(page 19): unit off with its remote and vane closed, breaker OFF with a note taped over it + 5 min wait, plug "
         "into CN105 (`red` on `1`;",
     ),
     # The note comes off the breaker only where a step switches the breaker on, as on guide pages 10, 15, 16 and 17:
-    # at the end of the walk-through's step 8; in its step 13 and in the first power, when the helper takes the
-    # breaker over, and back on after the last reading; still on in its step 14; off in its step 15.
+    # at the end of the walk-through's step 8; in its step 17 and in the first power, when the helper takes the
+    # breaker over, and back on after the last reading; still on in its step 18; off in its step 19.
     (
         WIRING,
         "close the unit, cut the cable `run + 150 mm` (plus a 150 mm practice scrap), take the note off the breaker "
@@ -649,7 +649,7 @@ DOCUMENT_SAFETY_SENTENCES: tuple[tuple[Path, str], ...] = (
     ),
     (
         WIRING,
-        "(page 16): with the breaker OFF and the note still on it, push the seven female wires onto the Pi header",
+        "(page 20): with the breaker OFF and the note still on it, push the seven female wires onto the Pi header",
     ),
     (WIRING, "Then, with the lid still off, take the note off the breaker, switch it ON, run `/api/health`"),
     (
@@ -735,17 +735,17 @@ DOCUMENT_SAFETY_SENTENCES: tuple[tuple[Path, str], ...] = (
     # before the lid, comes off once the case is fixed, and goes on again for any later measurement.
     (
         CASE_README,
-        "5. After that first power, with the breaker off again and a note taped over it so that nobody else switches "
-        "it on (guide page 16, plug the wires onto the Pi and check three pins), push the seven wires",
+        "6. After that first power, with the breaker off again and a note taped over it so that nobody else switches "
+        "it on (guide page 20, plug the wires onto the Pi and check three pins), push the seven wires",
     ),
     (
         CASE_README,
-        "6. With the breaker still off, set up the WebUI host; then take the note off the breaker, power on, "
+        "7. With the breaker still off, set up the WebUI host; then take the note off the breaker, power on, "
         "commission the controller",
     ),
     (
         CASE_README,
-        "7. Then shut the Pi down, switch the breaker off, put the note back on it and lay the lid on, the face "
+        "8. Then shut the Pi down, switch the breaker off, put the note back on it and lay the lid on, the face "
         "printed on the plate",
     ),
     (
@@ -762,11 +762,14 @@ DOCUMENT_SAFETY_SENTENCES: tuple[tuple[Path, str], ...] = (
         "tip moves. Only the probes touch the board (safety rule 3). To close up: Pi shut down, breaker off, note back "
         "on it; screw the lid on, then take the note off and switch the breaker on.",
     ),
-    (CASE_README, "With the cable still unplugged, do meter checks K3, K4, K6 and K11 again (guide page 13)"),
+    (
+        CASE_README,
+        "With the cable still unplugged, do meter checks K1, K2, K3, K4, K6, K7 and K11 again (guide page 13)",
+    ),
     (README, "each with the probes placed while the breaker is off and a helper doing the WebUI"),
     (
         README,
-        "(page 15) without the Pi, each probe placed and moved while the breaker is off and a helper at the breaker;",
+        "(page 19) without the Pi, each probe placed and moved while the breaker is off and a helper at the breaker;",
     ),
     # The note taped over the breaker is on it while the wires go onto the Pi, comes off as the breaker goes on, goes
     # back on after the readings with the Pi running and stays on while the lid goes on and the case is fixed; a later
@@ -863,7 +866,7 @@ def test_written_guides_print_their_safety_sentences(path: Path, sentence: str) 
 
 # Forms that the note on the breaker retired: a later reading or a fix that switched the breaker off with no note
 # taped over it, the card on unplugging the cable that sent the reader back to card 1 for the note, and the breaker
-# switched on at the end of guide page 17 with the note still on it; then the first day's unplugging with no note on
+# switched on at the end of guide page 21 with the note still on it; then the first day's unplugging with no note on
 # the breaker, and a later reading closed up "the same way in reverse", which never put the note back.
 RETIRED_BREAKER_FORMS: tuple[str, ...] = (
     "switch the breaker off, wait five minutes and take the lid off",
@@ -1209,7 +1212,7 @@ SPEED_DOCUMENTS: tuple[Path, ...] = (SETUP, DEPLOY_README, WIRING)
 # Around the speed commands: sudo may ask for a password; right after its restart the agent may not listen yet, and
 # curl 8 says so as "Couldn't connect to server" (curl 8.7.1 on macOS, checked on 2026-12-04), older versions as
 # "Connection refused", so the condition is named rather than one wording; a unit that answers at 9600 sends the
-# builder back to guide page 17; and a unit that answers at neither speed ends the work at the bench, where each
+# builder back to guide page 21; and a unit that answers at neither speed ends the work at the bench, where each
 # document cites the reference code README's section on what copying SwiCago's library in would take.
 SPEC_SPEED_SUDO: str = "(`sudo` may ask for the `pi` account's password):"
 SPEC_SPEED_CANNOT_CONNECT: str = (
@@ -1217,12 +1220,12 @@ SPEC_SPEED_CANNOT_CONNECT: str = (
     "few seconds and run it again."
 )
 SPEC_SPEED_ANSWERS: str = (
-    "If it answers, write the speed in the check log on guide page 18 (troubleshooting and check log) and go on with "
-    "guide page 17 (commission, then close the lid and fix the case) where you were."
+    "If it answers, write the speed in the check log on guide page 22 (troubleshooting and check log) and go on with "
+    "guide page 21 (commission, then close the lid and fix the case) where you were."
 )
 SPEC_SPEED_NEITHER: str = (
     "If the unit answers at neither speed, stop there: once it is back at 2400, shut the Pi down, switch the breaker "
-    "off and write in the check log on guide page 18 (troubleshooting and check log) that it answered at neither "
+    "off and write in the check log on guide page 22 (troubleshooting and check log) that it answered at neither "
     "speed. Report it in an issue at <https://github.com/mxlei01/ac-control/issues>: that is when this project "
     "copies SwiCago's library into the repository, builds it there and ships it with its releases. The reference "
     "code's README, [Not copied: SwiCago/HeatPump]({link}), says what that takes and what it would and would not "
@@ -1237,7 +1240,7 @@ SPEC_SPEED_NEITHER_LINKS: dict[Path, str] = {
 # does not answer at commissioning after the wiring checks and the 9600 setting): the builder reports it in an issue
 # on the project's repository, which is when the project copies the library in, builds it and ships it, and nothing
 # more is tried at the bench. Each Markdown document cites the reference code README's section between the two.
-# Page 18 has no room for that citation and says the same in fewer words, with the repository's address unlinked.
+# Page 22 has no room for that citation and says the same in fewer words, with the repository's address unlinked.
 SPEC_NEITHER_CORE: str = (
     "Report it in an issue at <https://github.com/mxlei01/ac-control/issues>: that is when this project copies "
     "SwiCago's library into the repository, builds it there and ships it with its releases."
@@ -1407,7 +1410,7 @@ def test_documents_say_how_and_when_to_set_the_serial_speed(guide: ModuleType) -
     """The setup, deploy and wiring documents print the speed commands word for word, and say when to try 9600.
 
     Args:
-        guide: The guide generator, whose page 18 prints the same commands.
+        guide: The guide generator, whose page 22 prints the same commands.
 
     """
     default, other = SPEC_BAUD_RATES
@@ -1478,7 +1481,7 @@ def test_documents_say_what_to_expect_around_the_speed_steps_and_when_to_stop() 
     """A password for sudo, curl tried again, where to go on at 9600, and a unit silent at both speeds that ends it.
 
     Each sentence stands where the builder needs it: the password before the command that sets 9600; a curl that
-    cannot connect yet after the wait; the way back to guide page 17 once the unit answers, before going back to 2400;
+    cannot connect yet after the wait; the way back to guide page 21 once the unit answers, before going back to 2400;
     the stop after the command that goes back.
 
     """
@@ -1514,11 +1517,11 @@ def test_every_document_and_page_18_say_alike_what_follows_when_the_unit_answers
     """One phrasing: report it in an issue, which is when the library is copied in, and nothing more at the bench.
 
     The Markdown documents cite the reference code README's section on what that takes between the two sentences; the
-    code README says it is that section; guide page 18 says the same in its own two sentences, without a citation.
+    code README says it is that section; guide page 22 says the same in its own two sentences, without a citation.
     None hands the question back to a person any more.
 
     Args:
-        guide: The guide generator, whose page 18 prints its own copy.
+        guide: The guide generator, whose page 22 prints its own copy.
 
     """
     for path, (count, link) in SPEC_NEITHER_PLACES.items():
@@ -1668,10 +1671,10 @@ def test_documents_describe_the_red_note_truthfully_and_let_the_builder_go_on() 
         "WebUI shows a red note on the card that says which reading the unit did not answer" in setup
     )
     # The builder writes it in the check log and goes on.
-    assert "write it in the check log on guide page 18 (troubleshooting and check log) and go on." in setup
-    assert "write the note in the check log on guide page 18 (troubleshooting and check log) and go on." in wiring
+    assert "write it in the check log on guide page 22 (troubleshooting and check log) and go on." in setup
+    assert "write the note in the check log on guide page 22 (troubleshooting and check log) and go on." in wiring
     for path, text in ((WIRING, wiring), (SETUP, setup)):
-        assert "with one you have written in the check log on guide page 18 (troubleshooting and check log" in text, (
+        assert "with one you have written in the check log on guide page 22 (troubleshooting and check log" in text, (
             _where(path)
         )
 
@@ -1925,7 +1928,7 @@ def test_documents_say_how_the_signalling_was_checked_against_swicagos_library()
         "This project's rule, set on 2026-12-04, is that SwiCago's code is copied into this repository, built here and "
         "shipped with the releases only if the signalling does not work without it. This comparison found that the "
         "agent already sends SwiCago's bytes, so nothing calls for SwiCago's code yet, and it stays out.",
-        "The first real proof is commissioning on the target unit, guide page 17 (commission, then close the lid and "
+        "The first real proof is commissioning on the target unit, guide page 21 (commission, then close the lid and "
         "fix the case).",
         "It compares the agent with SwiCago's library and a simulated unit, not with a real one",
         "the wide vane on a unit with or without the `0x80` flag, the agent puts the same bytes on the wire as "

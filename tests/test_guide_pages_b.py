@@ -33,7 +33,8 @@ from tests.guide_support import (
 # Specification section 1.2, the netlist. The level converter's two GND pads are joined on the module (section 1.4),
 # so the drawing wires the one on the LV row only.
 SPEC_NETS: dict[str, frozenset[str]] = {
-    "VIN": frozenset({"CN105.1", "BUCK.Vin"}),
+    "12V_IN": frozenset({"CN105.1", "F1.in"}),
+    "VIN": frozenset({"F1.out", "BUCK.Vin"}),
     "5V_PI": frozenset({"BUCK.5V", "PI.4"}),
     "GND": frozenset({"CN105.2", "BUCK.GND", "LLC.GND_LV", "PI.6"}),
     "5V_HV": frozenset({"CN105.3", "LLC.HV"}),
@@ -51,6 +52,7 @@ SPEC_ALONE: frozenset[str] = frozenset({"BUCK.En", "LLC.HV3", "LLC.HV4", "LLC.LV
 SPEC_PI_PINS: frozenset[int] = frozenset({1, 4, 6, 8, 9, 10, 11})
 # Specification section 11: each net in the colour of the real wire or core that carries it.
 SPEC_NET_COLOURS: dict[str, str] = {
+    "12V_IN": "red",
     "VIN": "red",
     "5V_PI": "orange",
     "GND": "black",
@@ -119,7 +121,8 @@ SPEC_PI_ROWS: tuple[tuple[str, str, str, str], ...] = (
 )
 # Specification section 1.2, as the guide's sentences name the terminals.
 SPEC_JOINS: dict[str, frozenset[str]] = {
-    "VIN": frozenset({"CN105 pin 1", "buck Vin"}),
+    "12V_IN": frozenset({"CN105 pin 1", "F1 in"}),
+    "VIN": frozenset({"F1 out", "buck Vin"}),
     "5V_PI": frozenset({"buck 5V", "Pi pin 4"}),
     "GND": frozenset({"CN105 pin 2", "buck GND", "level converter GND (both pads)", "Pi pin 6"}),
     "5V_HV": frozenset({"CN105 pin 3", "level converter HV"}),
@@ -132,7 +135,7 @@ SPEC_JOINS: dict[str, frozenset[str]] = {
     "LED_MID": frozenset({"R1", "LED anode"}),
     "LED_RETURN": frozenset({"LED cathode", "Pi pin 9"}),
 }
-# Specification section 1.3: the five differences, each by the phrases it must contain.
+# Specification section 1.3: the six differences, each by the phrases it must contain.
 SPEC_DIFFERENCES: tuple[tuple[str, ...], ...] = (
     ("No push button", "GPIO3", "no physical switch", "the Pi is shut down over SSH instead"),
     ("Raspberry Pi Zero 2 W instead of the Zero W", "one CPU core"),
@@ -147,6 +150,7 @@ SPEC_DIFFERENCES: tuple[tuple[str, ...], ...] = (
     ),
     ("pin 11, LED, resistor, pin 9", "pin 11, resistor, LED, pin 9", "same series circuit"),
     ("small solderable breadboard", "printed case", "Lego box"),
+    ("inline fuse F1 near CN105 pin 1 in the red core", "rating is unverified", "Never bypass it"),
 )
 # Specification section 12 (one controller) and the model's parts list: part, what it is, how many.
 SPEC_PARTS: tuple[tuple[str, str, str], ...] = (
@@ -164,6 +168,7 @@ SPEC_PARTS: tuple[tuple[str, str, str], ...] = (
     # How much to buy: the run, page 10's 150 mm for the ends and 150 mm practice scrap, and 25 mm for the link.
     ("Cable", "Tensility 30-01283, 5 cores, 26 AWG", "the run + 325 mm"),
     ("Plug housing", "JST PAP-05V-S", "1"),
+    ("Inline fuse F1", "DC fuse and holder, rating unverified", "1"),
     ("Crimp contacts", "JST SPHD-002T-P0.5", "5, plus practice pieces"),
     ("Screws", "M2.5 x 6 mm, the Pi on its four posts and the interface board on its two posts", "6"),
     ("Screws", "M2.5 x 8 mm, the lid", "4"),
@@ -783,7 +788,7 @@ def test_page_2_led_symbol_points_from_r1_to_the_cathode(generator: ModuleType, 
 def test_page_2_netlist_table_is_the_specifications_netlist_in_its_colours(
     generator: ModuleType, tmp_path: Path
 ) -> None:
-    """The netlist card lists the twelve nets in order, what each joins and the colour it is drawn in.
+    """The netlist card lists the thirteen nets in order, what each joins and the colour it is drawn in.
 
     Args:
         generator: The guide generator.
@@ -835,7 +840,7 @@ def test_page_2_pin_tables_give_cn105_cores_and_pi_wires(generator: ModuleType, 
 
 
 def test_page_2_lists_every_difference_and_where_the_colours_differ(generator: ModuleType, tmp_path: Path) -> None:
-    """Card 4 numbers the five differences of section 1.3; the notes say where the colours and drawing differ.
+    """Card 4 numbers the six differences of section 1.3; the notes say where the colours and drawing differ.
 
     Args:
         generator: The guide generator.
@@ -845,7 +850,7 @@ def test_page_2_lists_every_difference_and_where_the_colours_differ(generator: M
     page, strokes, arcs, _ = record_strokes(generator, 2, tmp_path)
     card: Box = card_with(page, "4. What differs from MiniSplitPi")
     markers: list[DrawnString] = [s for s in page.within(card) if s.font == "Helvetica-Bold" and s.text.isdigit()]
-    assert [s.text for s in markers] == ["1", "2", "3", "4", "5"]
+    assert [s.text for s in markers] == ["1", "2", "3", "4", "5", "6"]
     lines: list[DrawnString] = [s for s in page.within(card) if s.font == "Helvetica" and s.box[0] > markers[0].box[2]]
     items: list[str] = []
     for index, marker in enumerate(markers):
@@ -1014,6 +1019,7 @@ def test_page_2_wiring_check_refuses_drawings_that_misread(
     pin12: Point = points["PI.12"]
     pin6: Point = points["PI.6"]
     cases: list[tuple[tuple[tuple[str, tuple[Point, ...]], ...], str]] = [
+        (changed("12V_IN", 0, (points["CN105.1"], points["F1.out"])), "overlap|on that net|touch|cross|come"),
         (changed("PI_TX", 0, (*blue[:2], (pin12[0], blue[2][1]), pin12)), "not on that net"),
         (changed("GND", 2, ((pin6[0] + 3, generator._PAGE2_LANES["GND"]), (pin6[0] + 3, pin6[1]))), "on nothing"),
         (changed("UNIT_TX", 0, (*dict(routes)["UNIT_TX"][:2], points["LLC.HV1"])), "not square|come|on that net"),
@@ -1035,10 +1041,14 @@ def test_page_3_parts_table_lists_one_controllers_parts_with_quantities(generato
     page: CanvasRecorder = record_page(generator, 3, tmp_path)
     card: Box = card_with(page, "1. The parts of one controller")
     assert table_rows(page, ("Part", "What it is", "How many"), card) == list(SPEC_PARTS)
+    assert (
+        "Parts sorted. Choose F1 only after the load test. Identify LV, the LED's flat cathode and all seven wires."
+        in " ".join(page.text().split())
+    )
     # The helper is needed at first power as well as at commissioning: both pages probe a powered board while the
     # helper works the breaker (the final safety review of round 3).
     assert (
-        "Also the printed base and lid (page 6), the WebUI host (page 17) and a helper (page 15, page 17); the tools "
+        "Also the printed base and lid (page 6), the WebUI host (page 21) and a helper (page 19, page 21); the tools "
         "are in card 6. The bill of materials (docs/bom) lists every part and tool."
         in " ".join(" ".join(s.text for s in page.within(card)).split())
     )
@@ -1219,7 +1229,7 @@ def test_page_3_plug_numbers_five_cavities_each_with_its_core_colour(generator: 
         "Cavity n takes the core of CN105 pin n; all five are used.",
         "cavity 1",
         "(page 10, page 11)",
-        "Plugged in, the red core must enter on the side of that 1 (page 15).",
+        "Plugged in, the red core must enter on the side of that 1 (page 19).",
         "Two colours come twice: black (wire A10, core C10) and blue (wire A3, core J3).",
     ):
         assert phrase in text, phrase
@@ -1244,6 +1254,7 @@ def test_page_3_tools_card_lists_every_tool_the_pages_use(generator: ModuleType,
         "flush cutters, pliers, a 26 AWG wire stripper",
         "a multimeter with continuity, resistance, DC volts and diode test",
         "a JST B05B-PASK test header",
+        "a current-limited 12 V bench supply, insulated leads and an inrush recorder",
         "an M2.5 tap and tap wrench; a screwdriver",
         "a magnifier, calipers and a tape measure",
         "a 2.1 kg weight",

@@ -1,8 +1,8 @@
-"""Check pages 10, 11, 12, 15, 17 and 18 of the build guide against the build specification.
+"""Check pages 10, 11, 12, 19, 21 and 22 of the build guide against the build specification.
 
 Pages 10, 11 and 12 measure the cable run and mark Cavity 1, crimp and seat the PA plug, and solder the five cable
-cores; page 15 plugs in and tests first power without the Pi; page 17 powers on, commissions and fixes the case to the
-unit; and page 18 gives the troubleshooting table and printable check log.
+cores; page 19 plugs in and tests first power without the Pi; page 21 powers on, commissions and fixes the case to the
+unit; and page 22 gives the troubleshooting table and printable check log.
 
 """
 
@@ -35,8 +35,8 @@ COLUMN_Y: dict[str, float] = dict(
 BOARD_HALF: Point = (25.4, 19.05)
 CARD_FILL: str = "#f8fafc"
 SPEC_CAVITIES: tuple[tuple[int, str, str, str, int], ...] = (
-    (1, "red", "+12 V", "C12", 50),
-    (2, "black", "GND", "C10", 50),
+    (1, "red", "+12 V", "C12", 55),
+    (2, "black", "GND", "C10", 55),
     (3, "yellow", "+5 V", "J5", 105),
     (4, "white", "TX", "H4", 105),
     (5, "blue", "RX", "J3", 105),
@@ -70,7 +70,7 @@ SPEC_COMMANDS: tuple[str, ...] = (
 AGENT_SOURCES: tuple[Path, ...] = tuple(
     REPO_ROOT / "src" / "ac_control" / "rpi_agent" / name for name in ("server.py", "cn105.py", "gpio_controller.py")
 )
-# The step that makes the unit dead before it is opened, on pages 10 and 15: the remote first and the vane seen closed,
+# The step that makes the unit dead before it is opened, on pages 10 and 19: the remote first and the vane seen closed,
 # as the service manual has it, then the breaker, with a note taped over it so that nobody else switches it back on
 # while the builder works.
 SPEC_BREAKER_STEP: str = (
@@ -190,7 +190,7 @@ def test_page_10_measures_the_run_and_marks_cavity_1_with_breaker_off_without_ju
         "plus a 150 mm scrap piece",
         # The note that step 2 tapes over the breaker comes off before the breaker goes back on.
         "With the unit closed, take the note off the breaker and switch it back on: the unit runs as before until "
-        "Step 13 (page 15) switches it off again.",
+        "Step 17 (page 19) switches it off again.",
         "Each badge gives the breaker's state. Red: the unit has power.",
         "NO: cold air & drips under vanes",
         "Cavity 1 (paint dot)",
@@ -263,7 +263,7 @@ def test_page_12_solders_the_five_cable_cores_and_routes_them_safely(tmp_path: P
     text: str = " ".join(page.text().split())
     for phrase in (
         "strip the jacket back 110 mm",
-        "black and red 50 mm; yellow, white and blue 105 mm",
+        "black and red 55 mm; yellow, white and blue 105 mm",
         # JST's handling precautions allow only the mating header in the contacts for a continuity check.
         "probe each contact through the JST B05B-PASK test header (nothing else goes into the plug: a probe can spread "
         "its contacts) to its tinned core end: each beeps.",
@@ -278,16 +278,20 @@ def test_page_12_solders_the_five_cable_cores_and_routes_them_safely(tmp_path: P
     assert page.find("to CN105")
 
 
-def test_page_15_plugs_into_cn105_and_takes_the_four_first_power_readings_without_the_pi(tmp_path: Path) -> None:
-    """Page 15 (Step 13) checks breaker OFF -> ON, THEN OFF, empty probe holes and the four DC pass bands.
+def test_page_19_plugs_into_cn105_and_takes_the_four_first_power_readings_without_the_pi(tmp_path: Path) -> None:
+    """Page 19 (Step 17) checks breaker OFF -> ON, THEN OFF, empty probe holes and the four DC pass bands.
 
     Args:
         tmp_path: Per-test temporary directory.
 
     """
     generator: ModuleType = load_generator()
-    page: CanvasRecorder = record_page(generator, 15, tmp_path)
+    page: CanvasRecorder = record_page(generator, 19, tmp_path)
     card1: Box = cards(page)["1. Plug in and power the board alone"]
+    assert (
+        "Stop unless F1 is verified, fitted and tested, with the bench supply removed. Plug the cable into CN105"
+        in card_text(page, card1)
+    )
     states: list[str] = [
         item.text
         for item in sorted(page.within(card1), key=lambda item: -item.anchor[1])
@@ -305,7 +309,7 @@ def test_page_15_plugs_into_cn105_and_takes_the_four_first_power_readings_withou
     assert "Any reading outside its band? Breaker off, note back on it; find out why before you go on." in text2
     assert "3. Empty holes to rest probes in" in cards(page)
     # The final safety review of round 3: one way to probe a powered board on every page. The probes go in and move
-    # only while the board is dead; a helper works the breaker, as on page 17. The note that step 1 tapes over the
+    # only while the board is dead; a helper works the breaker, as on page 21. The note that step 1 tapes over the
     # breaker comes off only when the helper takes the breaker over, and goes back on after the last reading.
     text1: str = card_text(page, card1)
     assert (
@@ -326,15 +330,15 @@ def test_page_15_plugs_into_cn105_and_takes_the_four_first_power_readings_withou
     )
 
 
-def test_page_17_commissions_adds_units_yaml_measures_running_rails_and_fixes_the_case(tmp_path: Path) -> None:
-    """Page 17 (Step 15) prints the three agent commands, valid units.yaml, two running readings and safe case mounting.
+def test_page_21_commissions_adds_units_yaml_measures_running_rails_and_fixes_the_case(tmp_path: Path) -> None:
+    """Page 21 (Step 19) prints the three agent commands, valid units.yaml, two running readings and safe case mounting.
 
     Args:
         tmp_path: Per-test temporary directory.
 
     """
     generator: ModuleType = load_generator()
-    page: CanvasRecorder = record_page(generator, 17, tmp_path)
+    page: CanvasRecorder = record_page(generator, 21, tmp_path)
     # Card 1 sets the WebUI host up before the breaker goes on, so that the board never waits powered for it.
     card1: Box = cards(page)["1. Before you switch on: the WebUI"]
     yaml_lines: list[str] = [
@@ -351,7 +355,7 @@ def test_page_17_commissions_adds_units_yaml_measures_running_rails_and_fixes_th
     entry: Any = yaml.safe_load("\n".join(yaml_lines))["units"][0]
     assert entry == {"slug": "living-room", "name": "Living Room AC", "host": "ac-living-room.local", "port": 8081}
     assert card_text(page, card1).startswith(
-        "1. Before you switch on: the WebUI The breaker is still OFF from Step 14: set this up first, at your computer "
+        "1. Before you switch on: the WebUI The breaker is still OFF from Step 18: set this up first, at your computer "
         "(or any time after page 4)."
     )
     card2: Box = cards(page)["2. Power on and check over Wi-Fi"]
@@ -361,7 +365,7 @@ def test_page_17_commissions_adds_units_yaml_measures_running_rails_and_fixes_th
     assert commands == list(SPEC_COMMANDS)
     text2: str = card_text(page, card2)
     for phrase in (
-        # The note on the breaker since Step 13 comes off as this step switches the breaker on.
+        # The note on the breaker since Step 17 comes off as this step switches the breaker on.
         "The lid stays off and the case rests flat on the cardboard box: keep children and pets away. Take the note "
         "off the breaker, switch it ON and wait a minute for the Pi to start.",
         "connect nothing else to the Pi (no USB, HDMI or keyboard) and never power it from USB while its pin-4 wire is "
@@ -404,7 +408,7 @@ def test_page_17_commissions_adds_units_yaml_measures_running_rails_and_fixes_th
         "for the Pi's 5 V; then lift both tips out, and the note goes back on the breaker.",
         "If a tip leaves its hole, or you must let go: lift it clear and do not put it back until your helper has shut "
         "the Pi down and switched the breaker off; then start again at step 2. Outside a band, or a Pi that restarts: "
-        "the same, then see page 18.",
+        "the same, then see page 22.",
     ):
         assert phrase in text3, phrase
     assert "Shut the Pi down (ssh -t pi@<pi> 'sudo poweroff', then wait 30 s), switch the breaker OFF and lift" not in (
@@ -443,7 +447,7 @@ def test_page_17_commissions_adds_units_yaml_measures_running_rails_and_fixes_th
         "a few times on the first day. If the Pi restarts by itself (over SSH, uptime -s shows a start time later than "
         'when you switched the breaker on; "uptime_seconds" also resets on agent restarts), the unit shows an error, '
         "or vanes or fan misbehave: shut down, breaker off with the note on it, wait five minutes, unplug the cable "
-        "(page 15, card 2) and find out why (page 18).",
+        "(page 19, card 2) and find out why (page 22).",
     ]
     position: int = 0
     for phrase in in_order:
@@ -470,7 +474,7 @@ def test_page_17_commissions_adds_units_yaml_measures_running_rails_and_fixes_th
         "then take the note off and switch the breaker on." in later
     )
     full: str = " ".join(page.text().split())
-    assert "Step 15: Commission, then close the lid and fix the case" in full
+    assert "Step 19: Commission, then close the lid and fix the case" in full
     assert (
         "Installation complete: The lid is screwed on, vents over the Pi, opening over the LED; the case is stuck "
         "cleanly to the side of the indoor unit, the breaker is ON" in full
@@ -480,15 +484,15 @@ def test_page_17_commissions_adds_units_yaml_measures_running_rails_and_fixes_th
         assert f'"{field}"' in sources or re.search(rf"^\s+{field}: ", sources, re.MULTILINE), field
 
 
-def test_page_18_troubleshooting_table_and_printable_check_log(tmp_path: Path) -> None:
-    """Page 18 holds the specification's troubleshooting table (with LED_MEANING) and the 9-row printable check log.
+def test_page_22_troubleshooting_table_and_printable_check_log(tmp_path: Path) -> None:
+    """Page 22 holds the specification's troubleshooting table (with LED_MEANING) and the 9-row printable check log.
 
     Args:
         tmp_path: Per-test temporary directory.
 
     """
     generator: ModuleType = load_generator()
-    page: CanvasRecorder = record_page(generator, 18, tmp_path)
+    page: CanvasRecorder = record_page(generator, 22, tmp_path)
     card1: Box = cards(page)["1. If something is wrong"]
     cells: list[DrawnString] = page.within(card1)
     for symptom, check in (
@@ -508,7 +512,7 @@ def test_page_18_troubleshooting_table_and_printable_check_log(tmp_path: Path) -
     assert generator.LED_MEANING == SPEC_LED_MEANING and SPEC_LED_MEANING in text1
     # Specification 2.1: with the lid on, it covers every hole the readings use, so every reading starts by taking it
     # off safely.
-    # The final safety review of round 3: the same way of probing as page 17, card 3, wherever a reading is taken.
+    # The final safety review of round 3: the same way of probing as page 21, card 3, wherever a reading is taken.
     assert text1.startswith(
         "1. If something is wrong Any reading after the lid is on: shut the Pi down, switch the breaker off, tape the "
         "note over it, wait five minutes and take the lid off. Place the probes while the breaker is off; a helper "
@@ -533,7 +537,7 @@ def test_page_18_troubleshooting_table_and_printable_check_log(tmp_path: Path) -
         text2
     )
     assert "First power without Pi (9-13 V, 4.9-5.25 V, 4.5-5.5 V, < 0.5 V), then breaker OFF" in text2
-    for stage in ("Step 2 (page 4)", "Step 3 (page 5)", "Step 9 (page 11)", "Step 11 (page 13)", "Step 15 (page 17)"):
+    for stage in ("Step 2 (page 4)", "Step 3 (page 5)", "Step 9 (page 11)", "Step 11 (page 13)", "Step 19 (page 21)"):
         assert stage in text2, stage
     assert "continuity A11-pin 2, A5-pin 17, A10-pin 14; lid still off" in text2
     assert (
@@ -543,7 +547,7 @@ def test_page_18_troubleshooting_table_and_printable_check_log(tmp_path: Path) -
     assert "[ ] Lid on [ ] Fixed" in text2
 
 
-@pytest.mark.parametrize("number", [10, 11, 12, 15, 17, 18])
+@pytest.mark.parametrize("number", [10, 11, 12, 15, 16, 17, 18, 19, 21, 22])
 def test_pages_print_no_overlap_no_retired_words_and_body_text_large_enough(tmp_path: Path, number: int) -> None:
     """No two strings overlap, every string in the content area is inside a card or note, and body text >= 7.5 pt.
 
@@ -592,78 +596,77 @@ SAFETY_SENTENCES: tuple[tuple[int, str], ...] = (
         '"Plug contact n" means the socket contact in cavity n of the cable\'s PA plug: probe it only through the JST '
         "B05B-PASK test header.",
     ),
-    (15, SPEC_BREAKER_STEP),
+    (19, SPEC_BREAKER_STEP),
     (
-        15,
+        19,
         "Inside the unit the terminal block carries the mains (208/230 V AC) and the indoor power board a "
         "high-voltage DC fan supply (about 300 V): touch a metal part of the unit's frame first to discharge static, "
         "then handle only CN105 and the plug.",
     ),
-    (15, "If the service manual gives CN105's pins, they must read 1 +12 V, 2 GND, 3 +5 V, 4 TX, 5 RX"),
-    (15, "if the blue core is there, unplug and stop"),
+    (19, "If the service manual gives CN105's pins, they must read 1 +12 V, 2 GND, 3 +5 V, 4 TX, 5 RX"),
+    (19, "if the blue core is there, unplug and stop"),
     (
-        15,
-        "on something that does not conduct and stands at the unit's height, such as a cardboard box on a "
-        "step-ladder or a table, so that it does not hang on the cable.",
+        19,
+        "Rest the case beside it, next to its chosen spot, on a cardboard box at the unit's height.",
     ),
     (
-        15,
+        19,
         "Touch nothing but the meter's probes, by their grips: whether CN105's ground is isolated from the mains is "
         "not documented (safety rule 3, page 1).",
     ),
     (
-        15,
+        19,
         "Rest each tip in an empty hole of its strip, so that the hole holds it, and lift it straight out: a tip that "
         "slips onto the next strip shorts the two strips, which can put 12 V on the buck's En or the Pi's 5 V.",
     ),
     (
-        15,
+        19,
         "To unplug the cable. Shut the Pi down first if it runs. Switch the breaker off, tape the note over it, check "
         "that the unit is dead and wait five minutes (card 1, step 1), then open the unit, press the plug's latch and "
         "pull the housing straight off CN105, never the cores.",
     ),
     (
-        15,
-        "Check before Step 14: All four DC voltage readings sat inside their pass bands, and the breaker is back OFF "
+        19,
+        "Check before Step 18: All four DC voltage readings sat inside their pass bands, and the breaker is back OFF "
         "with the note on it before you touch any wire.",
     ),
     # The final safety review of round 3 found that a page could lose each of these and every test would still pass.
     # The note that step 1 tapes over the breaker stays on when the unit is closed: it comes off only in step 4, where
     # the helper takes the breaker over.
-    (15, "(do not bundle it with them). Close the unit. Rest the case beside it, next to its chosen spot"),
+    (19, "(do not bundle it with them). Close the unit. Rest the case beside it, next to its chosen spot"),
     (
-        15,
+        19,
         "First power without the Pi, the case's lid off: the seven wires stay off the Pi header, each female end "
         "taped. Keep children and pets away while the lid is off. Touch nothing but the meter's probes",
     ),
     (
-        17,
+        21,
         "The lid stays off and the case rests flat on the cardboard box: keep children and pets away. Take the note "
         "off the breaker, switch it ON and wait a minute for the Pi to start.",
     ),
     (
-        15,
+        19,
         "A helper takes the note off and works the breaker, and the probes go in and move only while the board is "
         "dead.",
     ),
-    (15, "After the last reading the breaker stays off and the note goes back on it: lift both tips out."),
+    (19, "After the last reading the breaker stays off and the note goes back on it: lift both tips out."),
     (12, "Black and red lie on the board between hole rows, clear of A12, B12, B11 and C11 (probe holes at the unit)."),
-    (17, "Hold both still by their grips until the breaker is off again in step 4"),
+    (21, "Hold both still by their grips until the breaker is off again in step 4"),
     (
-        17,
+        21,
         "If a tip leaves its hole, or you must let go: lift it clear and do not put it back until your helper has shut "
         "the Pi down and switched the breaker off; then start again at step 2.",
     ),
-    (18, "red tips in G3 and G4, where a slip reaches row 5 (the unit's 5 V)."),
+    (22, "red tips in G3 and G4, where a slip reaches row 5 (the unit's 5 V)."),
     # The note goes back on the breaker after the first power and is still on it while the wires go onto the Pi.
     (
-        16,
-        "Confirm the breaker is OFF after Step 13 (page 15), with the note still on it. Never plug wires onto a live "
+        20,
+        "Confirm the breaker is OFF after Step 17 (page 19), with the note still on it. Never plug wires onto a live "
         "Pi or board.",
     ),
-    (16, "each must beep: A11 to Pi pin 2 (both 5 V), A5 to pin 17 (both 3.3 V) and A10 to pin 14 (ground)."),
-    (18, "A tip that slips to the next row can put 12 V on the Pi."),
-    (18, "To solder, also unplug the cable (page 15, card 2) and do every check on page 13 again before power."),
+    (20, "each must beep: A11 to Pi pin 2 (both 5 V), A5 to pin 17 (both 3.3 V) and A10 to pin 14 (ground)."),
+    (22, "A tip that slips to the next row can put 12 V on the Pi."),
+    (22, "To solder, also unplug the cable (page 19, card 2) and do every check on page 13 again before power."),
 )
 
 
@@ -681,9 +684,9 @@ def test_safety_sentences_stand_on_the_pages_that_need_them(tmp_path: Path, numb
     assert sentence in text
 
 
-@pytest.mark.parametrize(("number", "states"), [(15, ["OFF", "OFF", "OFF", "ON, THEN OFF"]), (16, ["OFF"])])
+@pytest.mark.parametrize(("number", "states"), [(19, ["OFF", "OFF", "OFF", "ON, THEN OFF"]), (20, ["OFF"])])
 def test_breaker_badges_give_the_breakers_state_at_each_step(tmp_path: Path, number: int, states: list[str]) -> None:
-    """Pages 15 and 16 show the breaker off whenever a hand goes into the unit or onto a wire, on only to measure.
+    """Pages 19 and 20 show the breaker off whenever a hand goes into the unit or onto a wire, on only to measure.
 
     Args:
         tmp_path: Per-test temporary directory.
@@ -765,8 +768,8 @@ SPEC_UNANSWERED_ROW: tuple[str, str] = (
     "Not a wiring fault: the link is up, and the settings request, which goes over the same two wires, was answered. "
     "The card shows the last value stored, or a placeholder if the unit has never reported one. Ask again (Refresh "
     "Status, or ?refresh=1). If it stays, the unit does not answer that request; the controller works without it: "
-    "commands and the LED do not use that reading. Write it in the check log below (Step 15, red note) and go on with "
-    "page 17 where you were.",
+    "commands and the LED do not use that reading. Write it in the check log below (Step 19, red note) and go on with "
+    "page 21 where you were.",
 )
 SPEC_SILENT_SYMPTOM: str = (
     '"connected": false ("unanswered" may then list both readings; that is expected while the link is down)'
@@ -784,14 +787,14 @@ SPEC_SPEED_TEXT: tuple[str, ...] = (
     "computer, type this as one line (sudo may ask for the pi account's password):",
     "Wait about 10 s (the agent answers only once it has opened the port and tried the handshake), then:",
     'It shows "baudrate": 9600; if curl cannot connect yet, wait a few seconds and run it again. Ask again with curl '
-    '"http://<pi>:8081/api/state?refresh=1". If it answers, write the speed in the check log and go on with page 17 '
+    '"http://<pi>:8081/api/state?refresh=1". If it answers, write the speed in the check log and go on with page 21 '
     "where you were (a re-flashed or replacement Pi starts at 2400). If not, go back to 2400:",
     'If it answered at neither speed, stop there: shut the Pi down, switch the breaker off and write "neither speed" '
     "in the check log. Report it in an issue at github.com/mxlei01/ac-control: that is when the project copies "
     "SwiCago's library in, builds it and ships it with its releases. Nothing more is tried at the bench.",
 )
 SPEC_LOG_NOTE_ROW: tuple[str, str, str] = (
-    "Step 15 (page 17)",
+    "Step 19 (page 21)",
     "Red note on the card after Refresh Status (table above): which reading; serial speed",
     "[ ] None   Note: _________   Baud: ____",
 )
@@ -854,22 +857,22 @@ def test_the_agents_unit_file_reads_the_settings_file_the_guide_names() -> None:
     assert 'Environment="RPI_AGENT_BAUD=9600"' not in unit
 
 
-def test_page_17_counts_the_room_temperature_only_with_nothing_unanswered_or_a_note_logged(tmp_path: Path) -> None:
-    """The state check, the WebUI check and the closing bar ask for no red note, or one logged on page 18.
+def test_page_21_counts_the_room_temperature_only_with_nothing_unanswered_or_a_note_logged(tmp_path: Path) -> None:
+    """The state check, the WebUI check and the closing bar ask for no red note, or one logged on page 22.
 
     Args:
         tmp_path: Per-test temporary directory.
 
     """
     generator: ModuleType = load_generator()
-    page: CanvasRecorder = record_page(generator, 17, tmp_path)
+    page: CanvasRecorder = record_page(generator, 21, tmp_path)
     text2: str = card_text(page, cards(page)["2. Power on and check over Wi-Fi"])
     state: str = (
-        'Under "state", "connected": true, "room_temp" (the room in °C) and "unanswered": []. If not, see page 18.'
+        'Under "state", "connected": true, "room_temp" (the room in °C) and "unanswered": []. If not, see page 22.'
     )
     webui: str = (
         "4. In the WebUI, press Sync Home Config (then Refresh Status if empty): the card shows the room temperature "
-        "and no red note (or one logged on page 18), and its POWER button switches the unit on or off. Leave it off "
+        "and no red note (or one logged on page 22), and its POWER button switches the unit on or off. Leave it off "
         "for card 3."
     )
     assert state in text2
@@ -880,13 +883,13 @@ def test_page_17_counts_the_room_temperature_only_with_nothing_unanswered_or_a_n
     full: str = " ".join(page.text().split())
     assert (
         "the breaker is ON, the WebUI shows the room temperature with no red note on the card (or one logged on page "
-        "18), and you will check the unit a few times on day one." in full
+        "22), and you will check the unit a few times on day one." in full
     )
     assert "the card shows room temperature" not in full
     assert "WebUI shows room temperature" not in full
 
 
-def test_page_18_says_when_and_how_to_try_9600_and_what_a_red_note_means(tmp_path: Path) -> None:
+def test_page_22_says_when_and_how_to_try_9600_and_what_a_red_note_means(tmp_path: Path) -> None:
     """The silent unit's row points under the table; the red note's row lets the builder log it and go on.
 
     Args:
@@ -905,7 +908,7 @@ def test_page_18_says_when_and_how_to_try_9600_and_what_a_red_note_means(tmp_pat
     assert rows[symptom] == check
     order: list[str] = [row_symptom for row_symptom, _ in generator.TROUBLESHOOTING]
     assert order.index(SPEC_SILENT_SYMPTOM) + 1 == order.index(symptom)
-    page: CanvasRecorder = record_page(generator, 18, tmp_path)
+    page: CanvasRecorder = record_page(generator, 22, tmp_path)
     card1: Box = cards(page)["1. If something is wrong"]
     text1: str = card_text(page, card1)
     assert SPEC_SILENT_ROW_END in text1
@@ -915,18 +918,18 @@ def test_page_18_says_when_and_how_to_try_9600_and_what_a_red_note_means(tmp_pat
     assert f"{symptom} Not a wiring fault" in text1
     assert SPEC_FALLBACK_PI in text1
     assert text1.index(SPEC_SILENT_ROW_END) < text1.index(check)
-    # The check log has a place for the note, after Step 14 and before the readings with the Pi running.
-    log_rows: list[tuple[str, ...]] = [tuple(str(cell) for cell in row) for row in generator._page18_log_rows()]
+    # The check log has a place for the note, after Step 18 and before the readings with the Pi running.
+    log_rows: list[tuple[str, ...]] = [tuple(str(cell) for cell in row) for row in generator._page22_log_rows()]
     assert log_rows.count(SPEC_LOG_NOTE_ROW) == 1
     note_row: int = log_rows.index(SPEC_LOG_NOTE_ROW)
-    assert log_rows[note_row - 1][0] == "Step 14 (page 16)"
+    assert log_rows[note_row - 1][0] == "Step 18 (page 20)"
     assert log_rows[note_row + 1][1].startswith("Lid off, running load (vanes moving)")
     text2: str = card_text(page, cards(page)["2. Printable bench and commissioning check log"])
     assert " ".join(" ".join(SPEC_LOG_NOTE_ROW).split()) in text2
 
 
-def test_page_18_prints_the_speed_commands_as_command_lines_word_for_word(tmp_path: Path) -> None:
-    """Under the table, the speed steps in order, each command in Courier at the body size, as page 17 prints them.
+def test_page_22_prints_the_speed_commands_as_command_lines_word_for_word(tmp_path: Path) -> None:
+    """Under the table, the speed steps in order, each command in Courier at the body size, as page 21 prints them.
 
     The command that sets 9600 is wider than the page at that size, so it is printed over two lines in one band,
     broken after its `&&`; joined with a space, the two lines give it word for word.
@@ -936,7 +939,7 @@ def test_page_18_prints_the_speed_commands_as_command_lines_word_for_word(tmp_pa
 
     """
     generator: ModuleType = load_generator()
-    page: CanvasRecorder = record_page(generator, 18, tmp_path)
+    page: CanvasRecorder = record_page(generator, 22, tmp_path)
     card1: Box = cards(page)["1. If something is wrong"]
     inside: list[DrawnString] = sorted(page.within(card1), key=lambda item: -item.anchor[1])
     code: list[DrawnString] = [item for item in inside if item.font == "Courier"]
@@ -947,7 +950,7 @@ def test_page_18_prints_the_speed_commands_as_command_lines_word_for_word(tmp_pa
         SPEC_SPEED_2400,
     ]
     assert " ".join(item.text.strip() for item in code[:2]) == SPEC_SPEED_9600
-    # The same size as page 17's commands, and as the body text.
+    # The same size as page 21's commands, and as the body text.
     assert {item.size for item in code} == {generator.BODY_SIZE}
     assert generator.command_lines(SPEC_SPEED_9600, 10_000.0) == (SPEC_SPEED_9600,)
     # Under the table: the lead-in in bold, then the text and commands in the order they are done.

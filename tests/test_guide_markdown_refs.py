@@ -51,6 +51,10 @@ JOBS: dict[str, tuple[str, ...]] = {
     "solder-cores": ("five cable cores", "solder the five", "joints 30 to 34", "strip lengths"),
     "meter-checks": ("meter check", r"\bk\d+\b"),
     "assembly": ("assembl", "posts"),
+    "bench-supply": ("first bench test", "test the buck", "bench supply"),
+    "bench-load": ("loaded bench test", "measure the pi load", "inrush"),
+    "fuse": ("fit f1", "inline fuse", "verify and fit"),
+    "fuse-check": ("f1 fitted", "verify the fused cable", "fused harness"),
     "install": (
         "plug in",
         "first power",
@@ -344,12 +348,12 @@ def test_the_documents_read_are_the_projects_own_and_the_bill_of_materials(tmp_p
             11,
             False,
         ),
-        # Round 3: the lid goes on last, on the commissioning page, no longer with the wires on page 16.
-        ("14. [Close the lid and screw it on](x/ac-control-soldering-and-setup-guide.pdf#page=16).", 16, False),
-        ("15. [Close the lid and fix the case](x/ac-control-soldering-and-setup-guide.pdf#page=17).", 17, True),
-        ("Screw the lid on with the breaker off, as guide page 16 shows.", 16, False),
-        ("Screw the lid on with the breaker off, as guide page 17 shows.", 17, True),
-        ("Push the seven wires on and check three pins (guide page 16, the header enlarged).", 16, True),
+        # Round 3: the lid goes on last, on the commissioning page, no longer with the wires on page 20.
+        ("18. [Close the lid and screw it on](x/ac-control-soldering-and-setup-guide.pdf#page=20).", 20, False),
+        ("19. [Close the lid and fix the case](x/ac-control-soldering-and-setup-guide.pdf#page=21).", 21, True),
+        ("Screw the lid on with the breaker off, as guide page 20 shows.", 20, False),
+        ("Screw the lid on with the breaker off, as guide page 21 shows.", 21, True),
+        ("Push the seven wires on and check three pins (guide page 20, the header enlarged).", 20, True),
     ],
 )
 def test_the_judge_catches_a_page_that_does_not_match_its_words(
@@ -386,8 +390,8 @@ def test_docs_index_lists_every_guide_page_with_its_title() -> None:
         re.MULTILINE,
     )
     assert rows == [(str(page.number), str(page.number), page.title) for page in generator.GUIDE_PAGES]
-    assert "18 pages, one job each" in text
-    # Round 3: what the two renamed pages are for. The lid stays off on page 16 and goes on on page 17.
+    assert "22 pages, one job each" in text
+    # Round 3: what the two renamed pages are for. The lid stays off on page 20 and goes on on page 21.
     jobs: dict[str, str] = {
         number: job
         for number, job in re.findall(

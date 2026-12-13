@@ -104,7 +104,7 @@ WITHDRAWN: tuple[str, ...] = (
     r"\bseen from (?:up to )?about \d+",
     r"\b\d+ ?(?:°|degrees) to the side\b",
 )
-# Text that puts the lid on. Before the commissioning page (17) no page may say it.
+# Text that puts the lid on. Before the commissioning page (21) no page may say it.
 LID_GOES_ON: str = r"screw(?:ed)? (?:the lid|it) on|lid is screwed on|fit the lid|corner screws"
 
 
@@ -414,7 +414,7 @@ def test_pages_say_the_led_is_seen_by_looking_straight_into_the_opening(generato
         assert "Look in:" not in text and "through the opening. If not" not in text, number
 
 
-def test_page_17_lid_drawing_puts_the_opening_over_the_led_and_the_vents_over_the_pi(
+def test_page_21_lid_drawing_puts_the_opening_over_the_led_and_the_vents_over_the_pi(
     generator: ModuleType, tmp_path: Path
 ) -> None:
     """The lid from above: four screw holes, the vents inside the Pi's outline and the opening over the LED's holes.
@@ -424,8 +424,8 @@ def test_page_17_lid_drawing_puts_the_opening_over_the_led_and_the_vents_over_th
         tmp_path: Per-test temporary directory.
 
     """
-    page: CanvasRecorder = record_page(generator, 17, tmp_path)
-    s: float = generator.PAGE17_LID_SCALE
+    page: CanvasRecorder = record_page(generator, 21, tmp_path)
+    s: float = generator.PAGE21_LID_SCALE
     white: str = "#ffffff"
     holes: list[DrawnCircle] = [
         circle for circle in page.circles if circle.fill == white and circle.radius == pytest.approx(1.5 * s)
@@ -512,7 +512,7 @@ def test_page_17_lid_drawing_puts_the_opening_over_the_led_and_the_vents_over_th
 def test_the_lid_goes_on_last_after_the_readings_and_before_the_case_is_fixed(
     generator: ModuleType, tmp_path: Path
 ) -> None:
-    """No page before Step 15 puts the lid on; Steps 13 to 15 keep it off for every reading; it goes on, then the case.
+    """No page before Step 19 puts the lid on; Steps 17 to 19 keep it off for every reading; it goes on, then the case.
 
     Args:
         generator: Loaded guide generator.
@@ -528,7 +528,7 @@ def test_the_lid_goes_on_last_after_the_readings_and_before_the_case_is_fixed(
     text: str = pages[commissioning - 1]
     order: tuple[str, ...] = (
         # The WebUI host is ready before the breaker goes on, so the board never waits powered for it.
-        "The breaker is still OFF from Step 14: set this up first",
+        "The breaker is still OFF from Step 18: set this up first",
         "The lid stays off and the case rests flat on the cardboard box: keep children and pets away. Take the note "
         "off the breaker, switch it ON",
         # Each reading's probes go in with the breaker off and come out with it off.

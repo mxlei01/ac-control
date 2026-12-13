@@ -89,7 +89,7 @@ SPEC_PROOF: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Proven by others",
         "#16a34a",
         (
-            "MiniSplitPi ran this circuit with a Pi Zero W on five MSZ-GE indoor units.",
+            "MiniSplitPi ran the original circuit without F1 on a Pi Zero W on five MSZ-GE indoor units.",
             'Mitsubishi\'s own CN105 interfaces (MAC-5xx, PAC-USWHS002-WF-2) take "DC 12.7 V, max 2 W" from the same '
             "connector: that is what those accessories draw, not a published rating of the connector.",
             "Mitsubishi's WF-2 submittal lists the MSZ-GL family as compatible.",
@@ -512,7 +512,7 @@ def test_page_1_safety_box_prints_the_six_rules_numbered_in_red(tmp_path: Path) 
 
 
 def test_page_1_order_of_work_takes_its_pages_from_the_page_table(tmp_path: Path) -> None:
-    """Nine stages in strictly ascending page order, each linked, with zero backward page jumps; the lid goes on last.
+    """Eleven linked stages in page order. The lid goes on last.
 
     Args:
         tmp_path: Per-test temporary directory.
@@ -523,23 +523,25 @@ def test_page_1_order_of_work_takes_its_pages_from_the_page_table(tmp_path: Path
     text: str = normalised(page.text())
     one(page.find("3. The order of work"), "order title")
     steps: tuple[tuple[str, str], ...] = (
-        # The final cold read of round 3: the log on page 18 is printed before the work starts, and the desk setup
+        # The final cold read of round 3: the log on page 22 is printed before the work starts, and the desk setup
         # is one USB session, not a single boot (a failed check means running the script again).
-        ("Read the circuit, sort all parts and tools; print the log (page 18).", "page 2, page 3"),
+        ("Read the circuit, sort all parts and tools; print the log (page 22).", "page 2, page 3"),
         ("Set the bare Pi up on USB, then unplug USB.", "page 4"),
-        ("Check the bare board at 100 %; print the case and tap ten holes.", "page 5, page 6"),
-        ("Cut and tin the link and seven wires; solder parts and Pi wires.", "page 7, page 8, page 9"),
+        ("Check board, print case, tap ten holes.", "page 5, page 6"),
+        ("Cut, tin and solder the parts and seven wires.", "page 7, page 8, page 9"),
         ("Mark cavity 1 and measure the cable (breaker off); crimp; solder cores.", "page 10, page 11, page 12"),
-        ("Do every meter check (cable unplugged, seven wires off the Pi).", "page 13"),
-        ("Assemble the case (seven wires stay taped off the Pi).", "page 14"),
+        ("Meter checks. Unplug cable and seven wires.", "page 13"),
+        ("Mount boards. Tape all seven wire ends.", "page 14"),
+        ("Bench test the buck first, then add the Pi.", "page 15, page 16"),
+        ("Verify and fit F1. Retest the fused cable.", "page 17, page 18"),
         # Specification 2.1: first power, the wires on the Pi and the readings with it running all happen with the
         # lid off; the lid goes on last, before the case is fixed.
-        ("Plug in and test first power; put the wires on the Pi. The lid stays off.", "page 15, page 16"),
-        ("Commission, then close the lid last and fix the case (log: page 18).", "page 17"),
+        ("Plug in and test first power; put the wires on the Pi. The lid stays off.", "page 19, page 20"),
+        ("Commission, then close the lid last and fix the case (log: page 22).", "page 21"),
     )
     in_order(text, [part for step in steps for part in step])
     destinations: set[str] = {destination for destination, _ in page.links}
-    assert destinations >= {f"page-{number}" for number in range(2, 19)}
+    assert destinations >= {f"page-{number}" for number in range(2, 23)}
 
 
 def test_page_1_proof_groups_the_models_claims_by_status(tmp_path: Path) -> None:
@@ -600,7 +602,7 @@ def test_page_1_credits_minisplitpi_on_one_line(tmp_path: Path) -> None:
     """
     generator: ModuleType = load_generator()
     page: CanvasRecorder = record_page(generator, 1, tmp_path)
-    line: DrawnString = one([item for item in page.strings if "MiniSplitPi's" in item.text], "credit")
+    line: DrawnString = one([item for item in page.strings if "Based on MiniSplitPi" in item.text], "credit")
     assert "https://www.zakon.org/robert/projects/MiniSplitPi/" in line.text
     assert "https://github.com/hobbez/MiniSplitPi" in line.text
     assert "page 2" in line.text
@@ -622,7 +624,7 @@ def test_page_1_explains_power_data_and_the_led_from_the_netlist(tmp_path: Path)
         text,
         (
             "Power",
-            "CN105 pin 1 gives +12 V. The buck converter makes 5 V from it for the Pi's pin 4.",
+            "CN105 pin 1 feeds +12 V through F1. The buck makes 5 V from it for the Pi's pin 4.",
             "no USB supply and no switch",
             "Data",
             "(CN105 pins 4 and 5) are 5 V signals",
@@ -732,7 +734,7 @@ def test_page_4_checks_the_pi_after_the_reboot_then_powers_it_off(tmp_path: Path
             '"link_error" begins "No valid 0x7A handshake reply", not "Cannot open CN105 UART".',
             "sudo poweroff",
             "Wait for the green light to stop, then unplug USB.",
-            "Leave the card in: only the indoor unit powers it now.",
+            "Leave the card in. Record hostname and peak current in the log (page 22)",
         ),
     )
     cn105: str = (REPO_ROOT / "src" / "ac_control" / "rpi_agent" / "cn105.py").read_text("utf-8")
@@ -754,7 +756,7 @@ def test_page_4_keeps_usb_and_the_units_power_apart_and_asks_for_the_header(tmp_
     title: DrawnString = one(page.find("USB power is for this page only."), "USB note")
     assert title.font == "Helvetica-Bold" and title.fill == "#dc2626"
     assert title.anchor[1] > max(item.anchor[1] for item in page.find("Before you start"))
-    assert "USB power and the unit's power are never connected together" in text
+    assert "Never combine USB, bench or CN105 power." in text
     assert normalised(generator.SAFETY_RULES[1]) in text and "first unplug the cable as rule 1 says" in text
     in_order(text, ("2x20 pin header", "needs one soldered first: a 2x20, 2.54 mm male header in its 40 holes"))
     warning: DrawnString = one(page.find("Do not set AC_PI_ALL_CORES=1."), "one-core warning")
@@ -772,10 +774,7 @@ def test_page_4_keeps_usb_and_the_units_power_apart_and_asks_for_the_header(tmp_
         "and the ac-control folder, a copy of https://github.com/mxlei01/ac-control." in text
     )
     assert "this guide comes from" not in text
-    # The Pi's draw can be measured on the desk before it goes on CN105, while it boots and runs the setup; the
-    # 0.3 A is Mitsubishi's 2 W through the buck; no limit is invented for CN105, and the page says which check
-    # decides. The meter is named before the first boot, so that it is in the supply while the Pi boots (the final
-    # cold read of round 3).
+    # USB readings are an estimate only. The isolated load test comes later.
     in_order(
         text,
         (
@@ -785,8 +784,8 @@ def test_page_4_keeps_usb_and_the_units_power_apart_and_asks_for_the_header(tmp_
             "2. Boot it on USB power",
             "With the power meter in the supply, note its highest current in boot and setup: on CN105 the Pi takes "
             "about that times 5 V, plus a quarter for the buck. Mitsubishi's CN105 accessories draw at most 2 W (0.3 A "
-            "here). No limit is published for CN105; the readings with the Pi running (page 17) decide.",
-            "Write the hostname and the peak current in the log (page 18); units.yaml needs the hostname (page 17).",
+            "here). This estimate gives neither the CN105 current limit nor a fuse rating.",
+            "Record hostname and peak current in the log (page 22); units.yaml needs the hostname (page 21).",
         ),
     )
     assert "Boot it on USB power, once" not in text and "for the record only" not in text
@@ -929,7 +928,7 @@ def test_page_6_tap_table_matches_the_case_generator(tmp_path: Path, monkeypatch
     assert "All ten screw holes are printed 2.1 mm pilots, and none goes through the bottom." in text
     assert "So you need six M2.5 x 6 mm and four M2.5 x 8 mm screws." in text
     # The lid's screws go in last, on the commissioning page, not with the wires (specification 2.1).
-    assert "The screws go in on page 14; the lid's go in last of all, on page 17." in text
+    assert "The screws go in on page 14; the lid's go in last of all, on page 21." in text
 
 
 def test_page_6_confirms_step_3_board_check_before_printing(tmp_path: Path) -> None:
@@ -972,7 +971,7 @@ def test_page_6_says_what_to_measure_on_the_print(tmp_path: Path) -> None:
             # The face that lay on the Textured PEI Plate goes outside: the page names it by its texture.
             "Lay the lid on the base the way it will go, the face printed on the plate outside (its textured face): "
             "vents over the Pi's place, the 8 mm opening over the board near the cable slot, the four 3 mm holes over "
-            "the lid screw bosses. It takes no tapping. Keep it and its screws aside: it goes on last (page 17).",
+            "the lid screw bosses. It takes no tapping. Keep it and its screws aside: it goes on last (page 21).",
             # Then the pilots are tapped, after they were seen open.
             "4. Tap the ten holes; the screws",
         ),
@@ -1027,11 +1026,11 @@ def test_pages_use_no_retired_words_and_never_call_cn105_optional(tmp_path: Path
         assert re.search(pattern, text, re.IGNORECASE) is None, pattern
 
 
-@pytest.mark.parametrize("number", [1, 3, 4, 6, 10, 14, 15, 17, 18])
+@pytest.mark.parametrize("number", [1, 3, 4, 6, 10, 14, 19, 21, 22])
 def test_page_references_follow_the_page_table_and_are_links(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int
 ) -> None:
-    """Renumber every page by 20: each reference the page draws follows, so none is typed; each one is a link.
+    """Renumber every page by 30: each reference the page draws follows, so none is typed; each one is a link.
 
     The one exception is safety rule 4, whose reference the model writes when it is loaded.
 
@@ -1057,7 +1056,7 @@ def test_page_references_follow_the_page_table_and_are_links(
     original: Callable[[str], Any] = generator.guide_page
 
     def shifted(key: str) -> Any:
-        """Give a page with its number raised by 20.
+        """Give a page with its number raised by 30.
 
         Args:
             key: Page key.
@@ -1067,11 +1066,11 @@ def test_page_references_follow_the_page_table_and_are_links(
 
         """
         found: Any = original(key)
-        return found._replace(number=found.number + 20)
+        return found._replace(number=found.number + 30)
 
     monkeypatch.setattr(generator, "guide_page", shifted)
     text: str = normalised(record_page(generator, number, tmp_path).text())
     text = text.replace(normalised(generator.SAFETY_RULES[3]), "")
     references: list[int] = [int(found) for found in re.findall(r"\bpage (\d+)\b", text)]
     assert references
-    assert all(reference > 20 for reference in references), references
+    assert all(reference > 30 for reference in references), references
