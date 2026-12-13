@@ -52,6 +52,8 @@ Open <http://127.0.0.1:8000> and press **Refresh Status**: both cards show **Sim
 
 ## Building a controller
 
+**[Download the interactive build guide](https://github.com/mxlei01/ac-control/raw/refs/heads/master/docs/hardware/ac-control-soldering-and-setup-guide.html)** or open the [local HTML file](docs/hardware/ac-control-soldering-and-setup-guide.html) in a browser. It works offline. Rotate the board, switch to the mirrored underside to check solder joints, and select any panel to enlarge it. Use **Check log** to start a record for each controller and export the readings. Use **PDF** for the printable guide and print the two size checks at 100%.
+
 > [!IMPORTANT]
 > **F1 rating unverified.** Before connecting to CN105, measure the controller on a current-limited bench supply and verify that F1 can clear a downstream fault before it damages the cable or indoor board. The accessory wattage alone cannot determine the fuse rating. If the source or protection data are missing, stop before installation. [Fuse selection and checks](docs/hardware/cn105-wiring.md#protecting-the-indoor-board)
 
@@ -131,6 +133,8 @@ ac-control/
 │   ├── README.md                  # index of the hardware documents
 │   ├── hardware/
 │   │   ├── ac-control-soldering-and-setup-guide.pdf   # the illustrated guide, twenty-two pages, step by step
+│   │   ├── ac-control-soldering-and-setup-guide.html  # standalone interactive guide and printable PDF
+│   │   ├── generate_web_guide.py  # builds the offline guide (make web-guide)
 │   │   ├── generate_guide_pdf.py  # its generator (make pdf-guide)
 │   │   ├── cn105-wiring.md        # the written circuit reference
 │   │   └── rpi-zero-setup-guide.md               # Pi setup on the desk, commissioning, remote updates
@@ -158,6 +162,7 @@ ac-control/
 ## Building the documents and the case
 
 ```bash
+make web-guide       # regenerate the PDF, then the standalone HTML with the same illustrations
 make pdf-guide       # regenerate docs/hardware/ac-control-soldering-and-setup-guide.pdf from generate_guide_pdf.py
 make pdf-bom         # check docs/bom/bill-of-materials.csv and regenerate docs/bom/bill-of-materials.pdf
 make case            # rebuild enclosure/output/case/case_base.stl, case_lid.stl and case.blend with headless Blender
@@ -167,6 +172,7 @@ make printability    # check both parts' geometry: overhangs, bridges, walls, ga
 make slice-check     # slice the project with Bambu Studio's command line, supports off and on, and read the G-code
 ```
 
+- Run `make web-guide` after changing the guide, its web assets or the parts list. Commit the rebuilt HTML together with the sources and PDF.
 - Both PDFs rebuild byte for byte, and the tests compare the committed PDFs with a fresh build, so commit a PDF together with the change that made it. A stale `__pycache__` folder under `docs/hardware/` or `docs/bom/` can make that comparison fail for no visible reason: delete it.
 - `make case` and `make case-pictures` need Blender; set `BLENDER_BIN` if it is not at `/Applications/Blender.app/Contents/MacOS/Blender`. `make bambu-project` and `make slice-check` also need the Bambu Studio application at `/Applications/BambuStudio.app` (macOS). `make printability` needs only Python.
 - Both STLs and both pictures rebuild byte for byte. `case.blend` and the 3MF change on every run (dates and identifiers), so commit them only when the geometry changed. Bambu Studio's command line leaves a `result.json` behind, so slice from a scratch folder.

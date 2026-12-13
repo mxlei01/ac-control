@@ -131,6 +131,7 @@ WIRELESS_INTERFACE_MANUAL: str = (
     "https://s3.amazonaws.com/enter.mehvac.com/DAMRoot/Original/10006/PAC-USWHS002-WF-2_Install_Manual.pdf"
 )
 WIRELESS_INTERFACE_NO_SELF_INSTALL: str = f"{WIRELESS_INTERFACE_MANUAL}#page=2"
+WIRELESS_INTERFACE_EARTH: str = f"{WIRELESS_INTERFACE_MANUAL}#page=3"
 WIRELESS_INTERFACE_NOT_RESPONSIBLE: str = f"{WIRELESS_INTERFACE_MANUAL}#page=5"
 # What marks an address as that manual's: its file name, compared in lower case.
 WIRELESS_INTERFACE_MARK: str = "pac-uswhs002-wf-2_install_manual.pdf"
@@ -141,6 +142,7 @@ WIRELESS_INTERFACE_LINKS: dict[str, list[str]] = {
         WIRELESS_INTERFACE_NO_SELF_INSTALL,
         WIRELESS_INTERFACE_NOT_RESPONSIBLE,
         WIRELESS_INTERFACE_MANUAL,
+        WIRELESS_INTERFACE_EARTH,
         WIRELESS_INTERFACE_MANUAL,
     ],
 }
@@ -1659,7 +1661,8 @@ def test_the_wireless_interface_manual_is_linked_at_the_pages_the_documents_cite
     """Every link to the manual of Mitsubishi's own CN105 interface is spelt as above, file by file and in order.
 
     The README and the wiring reference cite its pages 2 and 5 in the paragraph after the six safety rules; the wiring
-    reference also links it whole, twice. Every text file is read; no other file links it, in any case.
+    reference cites page 3 for earth connections and also links it whole twice.
+    Every text file is read, including files with no links to this manual.
 
     """
     linked: dict[str, list[str]] = {}

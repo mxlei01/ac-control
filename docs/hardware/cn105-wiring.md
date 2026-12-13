@@ -214,6 +214,8 @@ The core insulation (1.1 mm) is inside the contact's 0.76–1.50 mm range. [JST 
 
 Twelve checks, K1 to K12, with the cable unplugged from the unit and the seven wires not on the Pi. "Plug contact n" means the socket contact in cavity n of the cable's PA plug: probe it only through the `B05B-PASK` test header. The guide prints the same twelve checks. [Guide, page 13: meter checks before any power](./ac-control-soldering-and-setup-guide.pdf#page=13)
 
+Disconnect USB and the bench supply. Use DC volts to verify the rails have discharged before [testing continuity, resistance or diodes](https://media.fluke.com/c76bf351-08cb-414e-90f8-b10800c17061_original%20file.pdf#page=21). Touch the tips together on continuity to check that the meter beeps. Follow the expectation in each row.
+
 | # | Check | Expect | Catches |
 | --- | --- | --- | --- |
 | K1 | Continuity: plug contact 1 to C12, 2 to C10, 3 to J5, 4 to H4, 5 to J3 | each beeps | a core in the wrong cavity or hole, a bad crimp |
@@ -229,7 +231,7 @@ Twelve checks, K1 to K12, with the cable unplugged from the unit and the seven w
 | K11 | Continuity: C10 to A10, to the buck's `GND` joint on top and to D6 and F6 (the level converter's `GND` pins) | each beeps | an open ground, a missing link, or the buck one row off |
 | K12 | Each wire's female end to its hole: pin 1 A5, 4 A11, 6 A10, 8 A3, 9 J16, 10 A4, 11 I9 | each beeps | a wire in the wrong hole |
 
-The readings in K2, K4, K5, K6 and K8 are worked out from the module schematics, not measured. A continuity check passes on no beep, whatever the display shows; a kΩ figure in brackets is what resistance mode would read, and only K10 needs that mode. In K9 the red probe stays on the plug, so that the buck's diode path (the one K5 shows) is reverse-biased. K5 catches a buck one row towards row 1; one row towards row 17 it reads like a correct board, and K11 catches it at the buck's own `GND` joint (hole E10 is on the ground strip wherever the buck sits).
+The readings in K2, K4, K5, K6 and K8 are worked out from the module schematics, not measured. A kΩ figure in brackets is what resistance mode would read. In K9 the red probe stays on the plug, so that the buck's diode path (the one K5 shows) is reverse-biased. K5 catches a buck one row towards row 1; one row towards row 17 it reads like a correct board, and K11 catches it at the buck's own `GND` joint (hole E10 is on the ground strip wherever the buck sits).
 
 A strip can be probed at any soldered hole on it. With no power on, the easiest points from the top of the board are the modules' own top joints, which carry printed labels: the buck's `GND`, `5V` and `Vin` (rows 10, 11 and 12) and the level converter's `LV1`, `LV2`, `LV`, `GND` (D3 to D6) and `HV1`, `HV2`, `HV`, `GND` (F3 to F6). With power on, use only the empty holes below and those the troubleshooting lines on guide page 22 name, each with the strip a slipping tip would reach.
 
@@ -237,9 +239,16 @@ A strip can be probed at any soldered hole on it. With no power on, the easiest 
 
 **F1 rating unverified. Do not connect this controller to CN105 until the fuse is verified, fitted and tested.** The fuse covers downstream overcurrent in the red lead. The short section before F1 and the other four cores have no protection from F1. A bridge from 12 V to 5 V can still destroy the Pi. The [MPM3610's current limit](https://cdn-learn.adafruit.com/assets/assets/000/127/631/original/MPM3610GQV-Z.pdf#page=14) acts on its output and cannot clear an input cable short.
 
+#### Ground checks after mounting
+
+1. Keep USB, the indoor unit and the bench supply disconnected. Inspect the underside, screws and cable slot for pinched insulation and stray strands. Keep all seven Pi wires taped. With the cable clamped and the red lead still intact, repeat K1, K2, K3, K4, K6, K7 and K11. Stop if moving the cable changes continuity.
+2. **Verify the shared DC return.** With the black probe on A10, touch the red probe in turn to plug contact 2 through the header, C10, E10 (buck ground), D6 and F6 (level converter grounds). Each must beep. The black return stays continuous and unfused.
+3. **Check for shorts.** Keep black on A10. Test C12 (+12 V), J5 (unit +5 V), A11 (Pi +5 V) and A5 (3.3 V) separately with red. A capacitor can cause a brief chirp. Stop for a sustained beep or persistent low resistance. Fix any fault and repeat all twelve checks.
+4. **Check for an unintended connection to earth.** Confirm in the supply manual that the DC outputs are isolated. With the equipment unplugged and discharged, check the negative output to the designated earth terminal if present. Stop for a low-resistance path. An open reading alone cannot prove isolation. Check the recorder and probes too. A scope ground clip can earth the circuit. Use isolated inputs as needed and [never defeat protective earth](https://www.tek.com/en/documents/technical-brief/floating-oscilloscope-measurements-and-operator-protection). Keep the controller clear of chassis metal. [Mitsubishi's own interface instructions, page 3](https://s3.amazonaws.com/enter.mehvac.com/DAMRoot/Original/10006/PAC-USWHS002-WF-2_Install_Manual.pdf#page=3) warn against earthing the accessory inside the unit. Record the return, rail and earth checks for this controller.
+
 #### First bench test without the Pi
 
-1. After clamping the cable, repeat K1, K2, K3, K4, K6, K7 and K11. A pinched cable can short either supply to ground. Leave all Pi ends taped. The red core is still intact solely for the isolated tests. Keep the indoor unit and USB disconnected.
+1. Work on a dry insulating surface. Leave all Pi ends taped. The red core is still intact solely for the isolated tests. Keep the indoor unit and USB disconnected.
 2. Mate the B05B-PASK to the free plug. Trace the header tails on continuity to C12 (pin 1) and C10 (pin 2). Attach insulated leads with power disconnected. Insulate pins 3, 4 and 5 individually and leave them open. Verify both leads at their board holes and check for a short between them.
 3. Set the isolated supply to 12.0 V DC with a low current limit for the unloaded buck. Verify polarity separately, switch off and let the output discharge. Connect positive to pin 1 and return to pin 2. Secure meter probes on DC volts in B11 or C11 (red) and A6 or C6 (black).
 4. Enable output and confirm constant-voltage operation and 4.9 to 5.25 V from the buck. Switch off immediately for sustained current limiting, heating or an unexpected voltage. Let both rails fall below 1 V and disconnect the supply before moving leads.
@@ -258,7 +267,7 @@ A strip can be probed at any soldered hole on it. With no power on, the easiest 
 
 #### Verify the fused cable
 
-1. With no supply, Pi or USB attached, check plug pin 1 to C12 through the test header. It must be open with the holder empty. Check the verified fuse for continuity, install it and close the holder. Pin 1 to C12 must now conduct. Repeat K1 and K2 on all five contacts.
+1. With no supply, Pi or USB attached, check plug pin 1 to C12 through the test header. It must be open with the holder empty. Test C12 directly against A10 too. An empty holder can hide a downstream short from a plug test. Stop for a sustained beep. Check the verified fuse for continuity, install it and close the holder. Pin 1 to C12 must now conduct. Pin 2 to C10 must conduct with or without the fuse. Repeat K1 and K2 on all five contacts.
 2. Repeat both isolated bench tests through F1. Confirm the actual traces stay within the verified limits. If F1 opens, disconnect power and find the cause. Never bypass it or increase its rating to get past a failure.
 3. After shutdown and discharge, detach the supply, instruments and jumpers. Retape the seven wires. Repeat K1 and K2, remove the test header and confirm the holder is secure. Only the fused harness goes to the indoor unit.
 

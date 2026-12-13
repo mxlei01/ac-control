@@ -1,22 +1,22 @@
 # Code quality commands
 lint:
-	uv run ruff check src tests deploy/tests enclosure docs/hardware/generate_guide_pdf.py docs/bom/generate_bom_pdf.py
+	uv run ruff check src tests deploy/tests enclosure docs/hardware/generate_guide_pdf.py docs/hardware/generate_web_guide.py docs/bom/generate_bom_pdf.py
 
 ty:
-	uv run ty check src tests deploy/tests docs/hardware/generate_guide_pdf.py docs/bom/generate_bom_pdf.py
+	uv run ty check src tests deploy/tests docs/hardware/generate_guide_pdf.py docs/hardware/generate_web_guide.py docs/bom/generate_bom_pdf.py
 
 format:
-	uv run ruff format src tests deploy/tests enclosure docs/hardware/generate_guide_pdf.py docs/bom/generate_bom_pdf.py
-	uv run ruff check --fix src tests deploy/tests enclosure docs/hardware/generate_guide_pdf.py docs/bom/generate_bom_pdf.py
+	uv run ruff format src tests deploy/tests enclosure docs/hardware/generate_guide_pdf.py docs/hardware/generate_web_guide.py docs/bom/generate_bom_pdf.py
+	uv run ruff check --fix src tests deploy/tests enclosure docs/hardware/generate_guide_pdf.py docs/hardware/generate_web_guide.py docs/bom/generate_bom_pdf.py
 
 format-check:
-	uv run ruff format --check src tests deploy/tests enclosure docs/hardware/generate_guide_pdf.py docs/bom/generate_bom_pdf.py
+	uv run ruff format --check src tests deploy/tests enclosure docs/hardware/generate_guide_pdf.py docs/hardware/generate_web_guide.py docs/bom/generate_bom_pdf.py
 
 pytest:
 	uv run pytest tests deploy/tests -v
 
 bandit:
-	uv run bandit -r -c pyproject.toml src enclosure docs/hardware/generate_guide_pdf.py docs/bom/generate_bom_pdf.py
+	uv run bandit -r -c pyproject.toml src enclosure docs/hardware/generate_guide_pdf.py docs/hardware/generate_web_guide.py docs/bom/generate_bom_pdf.py
 
 # Sends the locked dependency list to the Safety service and needs a Safety account
 # (`uv run safety auth login`), so it stays out of `make all` and CI.
@@ -32,6 +32,10 @@ build:
 # Regenerate the illustrated build, wiring and installation guide
 pdf-guide:
 	uv run python docs/hardware/generate_guide_pdf.py
+
+# Build the offline guide with the same PDF and current parts list embedded
+web-guide: pdf-guide
+	uv run python docs/hardware/generate_web_guide.py
 
 # Regenerate the printable full bill of materials from docs/bom/bill-of-materials.csv
 pdf-bom:
@@ -185,4 +189,4 @@ else
 	@echo "Kernel, firmware and libc updates apply only after a reboot: rerun with REBOOT=1 or run 'sudo reboot' on $(RPI_HOST)."
 endif
 
-.PHONY: lint ty format format-check pytest bandit safety all build pdf-guide pdf-bom case bambu-project case-pictures printability slice-check dev django-migrate sync-config poll-units start install-prod install-service restart stop status logs update smoke ota-update bootstrap-rpi deploy-rpi update-rpi-os
+.PHONY: lint ty format format-check pytest bandit safety all build pdf-guide web-guide pdf-bom case bambu-project case-pictures printability slice-check dev django-migrate sync-config poll-units start install-prod install-service restart stop status logs update smoke ota-update bootstrap-rpi deploy-rpi update-rpi-os

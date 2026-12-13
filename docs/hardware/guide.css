@@ -1,0 +1,136 @@
+:root {
+  --ink:#12283c; --muted:#495f71; --rule:#d6dfe6; --accent:#087465; --pale:#e2f5ee;
+  font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+  color:var(--ink); background:#eff3f6; scroll-padding:14px;
+}
+* {box-sizing:border-box}
+body,h1,h2,p {margin:0}
+body {padding-bottom:94px}
+.wrap {max-width:1400px; width:94%; margin-inline:auto}
+header {background:#102438;color:white}
+.top,.bar,.page-select,.bottom,.brand,.tools,.top nav,.panels,.switch {display:flex; align-items:center; gap:10px}
+.top,.bottom,.bar {justify-content:space-between}
+.top {min-height:78px;padding:12px 0}
+.brand {font-size:21px; font-weight:750; line-height:1.15; letter-spacing:-.6px}
+.brand small {display:block;color:#c4d4e3;font-size:13px;font-weight:500;letter-spacing:.1px;margin-top:3px}
+button,select,a,input,textarea {font:inherit;color:inherit}
+button,select,a,input:not([type=checkbox]),textarea {border:1px solid #bccbd5; border-radius:8px;background:white;padding:9px 13px}
+button,select,a {cursor:pointer;font-weight:600;font-size:14px;line-height:1.35;text-decoration:none}
+button:hover,a:hover,select:hover {background:#e6eef3}
+button:disabled {opacity:.43;cursor:default}
+button[aria-pressed=true],button[aria-current] {color:#056659;border-color:#69b6a5;background:var(--pale)}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible {outline:3px solid #e69522;outline-offset:2px}
+.top button,.top a {background:#1b354c;color:#fff;border-color:#3b5268}
+.top button:hover,.top a:hover {background:#294966}
+.top b {color:#8be8c8;margin-left:4px}
+.primary {background:var(--accent);border-color:var(--accent);color:white}
+.primary:hover {background:#005b4f}
+.wide {width:100%;margin-top:auto;padding-block:13px}
+.phases {display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:21px 0 13px}
+.phases button {border:0;border-bottom:3px solid #c8d3de;border-radius:0;text-align:left;background:none;padding:8px 3px 10px;color:var(--muted)}
+.phases button[aria-current] {border-color:var(--accent);color:var(--accent)}
+.phases button:hover {background:#e4ebf0}
+.phases span {font:600 12px ui-monospace,monospace;margin-right:9px;color:#627987}
+.page-select {margin:0 0 18px;gap:15px}
+#counter,.eyebrow {font:700 12px/1.4 ui-monospace,SFMono-Regular,monospace;text-transform:uppercase;letter-spacing:1.3px;color:var(--accent)}
+#counter {white-space:nowrap;color:var(--muted);letter-spacing:.65px}
+select {min-width:0;max-width:100%;text-overflow:ellipsis}
+#steps {width:400px}
+#rail {flex:1;display:flex;gap:4px}
+#rail button {position:relative;flex:1;min-width:0;padding:0;border:0;height:32px;background:none}
+#rail button::after {content:"";display:block;height:6px;border-radius:8px;background:#c6d2dc}
+#rail .done::after {background:#259a83}
+#rail [aria-current]::after,#rail button:hover::after {background:#163c55;height:12px}
+.workspace {display:grid;grid-template-columns:minmax(0,1.49fr) minmax(345px,1fr);gap:20px}
+.pane,dialog {background:white;border-radius:15px;border:1px solid var(--rule);overflow:hidden;box-shadow:0 3px 12px #18334808}
+.bar {padding:13px 18px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.tools {gap:5px;flex-wrap:wrap}
+.tools button {font-size:13px;padding:8px 11px}
+.viewer,.overview {display:flex;flex-direction:column}
+.canvas {flex:1;position:relative;min-height:clamp(335px,min(31vw,46vh),520px);background:#f6f9fb}
+canvas {display:block;position:absolute;width:100%;height:100%;cursor:grab}
+canvas:active {cursor:grabbing}
+.zoom {display:flex;gap:4px}
+.zoom button {font-size:19px;padding:4px 10px}
+.tip {border-block:1px solid var(--rule);font-size:13px;color:var(--muted);text-align:center;padding:8px}
+#info {padding:15px 20px;min-height:72px;font-size:15px}
+.overview {padding:clamp(18px,2vw,32px)}
+h1 {font-size:clamp(26px,2.15vw,34px);letter-spacing:-.03em;line-height:1.14;margin:10px 0}
+h2 {font-size:21px;letter-spacing:-.4px}
+#subtitle,.hint {color:var(--muted)}
+#alert:empty {display:none}
+#alert,.warning {border-left:4px solid #c5601d;background:#fff6e8;color:#80360b;border-radius:5px;padding:10px 13px;margin-top:14px;font-size:14px}
+#alert.stop,.blocked {border-color:#c03d38;background:#fff1ef;color:#962720}
+#contents {margin:16px 0}
+#contents button {border:0;border-radius:0;border-top:1px solid #e6edf1;display:flex;justify-content:space-between;gap:12px;text-align:left;width:100%;padding:10px 0}
+#contents button::after {content:"↘";color:var(--accent)}
+#contents button:hover {color:var(--accent);background:#f5f9fa}
+.paper,.records {margin-top:22px}
+.panels {padding:12px 18px;justify-content:center;border-bottom:1px solid var(--rule);background:#f7f9fb}
+.panels button {font-size:22px;padding:4px 13px}
+.panels select {flex:1;max-width:680px}
+#art {overflow:auto;max-height:75dvh;min-height:100px;background:#e5ebef;padding:16px;overscroll-behavior-x:contain}
+#art svg {display:block;margin:auto;max-width:none;background:#fff;box-shadow:0 1px 7px #18334820}
+.records,#drawer-content {padding:clamp(15px,2vw,28px)}
+.records h2 {margin:5px 0 14px}
+#storage,.hint {margin-top:10px;font-size:14px}
+#storage {color:var(--muted)}
+.check {display:flex;align-items:flex-start;gap:10px;padding:12px 0;border-bottom:1px solid #e6edf1;cursor:pointer}
+.check strong {display:block}
+.check small {display:block;font-size:14px;color:var(--muted);margin-top:4px}
+input[type=checkbox] {accent-color:var(--accent);flex:none;height:19px;width:19px;margin:2px 0}
+.check.gate {border:1px solid #90cdb7;background:#eefaf5;border-radius:10px;margin-top:18px;padding:15px;color:#0f5949}
+.gate:has(:disabled) {border-color:var(--rule);background:#f3f6f9;color:var(--muted)}
+.fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:15px;margin-top:14px}
+.fields label {display:flex;flex-direction:column;gap:5px;font-size:14px;font-weight:600;justify-content:flex-end}
+input:not([type=checkbox]),textarea {width:100%;min-width:0;font-size:16px;font-weight:400}
+textarea {resize:vertical;margin-top:5px}
+.notes {display:block;margin-top:18px;font-size:14px;font-weight:600}
+input:invalid {border-color:#c02d1b;background:#fff6f4}
+footer {position:fixed;bottom:0;background:white;width:100%;box-shadow:0 -3px 16px #1330470d;border-top:1px solid var(--rule);padding:12px 0 calc(12px + env(safe-area-inset-bottom))}
+.bottom button {min-width:112px;font-size:15px}
+#to-record {border:0;color:var(--accent)}
+dialog {color:var(--ink);padding:0;width:min(740px,96%);max-height:90dvh;overflow:auto}
+dialog::backdrop {background:#0c213497}
+dialog .bar {position:sticky;top:0;background:white;z-index:1}
+#drawer-content input[type=search] {margin-bottom:12px}
+.switch {flex-wrap:wrap}
+.switch select {flex:1;min-width:120px}
+#drawer-content p {margin:12px 0}
+#drawer-content label {font-weight:600}
+.item {padding:12px 0;border-bottom:1px solid var(--rule);font-size:15px}
+.item span,.item b {display:block}
+.item small {color:var(--muted);font-size:14px}
+.item button {text-align:left;border:0;padding:6px 0}
+.item .passed {color:var(--accent)}
+.item code {display:block;overflow-wrap:anywhere;background:#ecf3f7;padding:6px}
+@media(max-width:900px){
+  .workspace {grid-template-columns:1fr;gap:14px}
+  .canvas {min-height:clamp(300px,63vw,470px)}
+  #rail {display:none}
+  #steps {flex:1}
+  .phases span {display:none}
+  #info {min-height:auto}
+}
+@media(max-width:600px){
+  .top {flex-wrap:wrap;gap:12px}
+  .top nav {width:100%;gap:5px}
+  .top nav>* {flex:1 0 auto;text-align:center;padding:9px 6px;font-size:13px}
+  .bar {padding:10px 12px;gap:7px}
+  .viewer .bar strong {display:none}
+  .tools {width:100%}
+  .tools button {flex:1;padding:10px 6px}
+  .tools .zoom button {font-size:17px;padding:7px 8px}
+  .tip {font-size:12px}
+  #info {font-size:14px;padding:11px 15px}
+  .phases {padding-top:6px;gap:4px}
+  .phases button {text-align:center;font-size:12px;padding-inline:0}
+  .page-select {gap:7px;margin-bottom:12px}
+  #counter {font-size:11px}
+  .bottom {gap:4px}
+  .bottom button {min-width:0;font-size:13px;padding:11px 8px}
+  #to-record {font-size:12px}
+  #art {padding:6px}
+  .panels {padding:10px;gap:6px}
+  select {padding-inline:6px}
+}

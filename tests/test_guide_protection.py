@@ -21,6 +21,29 @@ def test_fuse_symbol_joins_the_two_red_segments(tmp_path: Path) -> None:
     assert label.box[0] < 160 < label.box[2] and label.box[1] > 634
 
 
+def test_mounted_controller_keeps_return_and_isolates_all_four_rails(tmp_path: Path) -> None:
+    """The mounting recheck must work without turning back to the unmounted board."""
+    meter: str = page_text(13, tmp_path)
+    assert meter.index("Check on DC volts that the rails are discharged") < meter.index("K1 Continuity")
+    mounted: str = page_text(14, tmp_path)
+    assert "Black tip on A10 Continuity Plug 2, C10, E10, D6, F6 Each beeps C12, J5, A11, A5 No steady beep" in mounted
+    assert "1-C12, 2-C10, 3-J5, 4-H4, 5-J3 Each beeps All 10 plug pairs, lower pin first No steady beep" in mounted
+    assert "C12-A11, C12-E13 No beep A5-J5, A3-A4, A4-A5 No beep" in mounted
+    assert "[ ] Mounted checks passed" in mounted
+    assert "[ ] K1-K12 [ ] Return [ ] Rails [ ] Earth" in page_text(22, tmp_path)
+
+
+def test_supply_and_recorder_earth_checks_precede_power(tmp_path: Path) -> None:
+    """Both the bench supply and the scope can introduce a path to earth."""
+    supply: str = page_text(15, tmp_path)
+    assert "Leave protective earth intact on all equipment" in supply
+    assert supply.index("negative output to its earth terminal") < supply.index("Enable the output")
+    assert "An open reading alone cannot prove isolation" in supply
+    load: str = page_text(16, tmp_path)
+    assert load.index("A scope ground clip can earth the circuit") < load.index("Enable the supply")
+    assert "Never lift protective earth" in load
+
+
 def test_bench_supply_reaches_only_the_unloaded_buck(tmp_path: Path) -> None:
     """Trace the test header by cavity and pad, including the three insulated tails."""
     text: str = page_text(15, tmp_path)
@@ -57,6 +80,7 @@ def test_fuse_requires_source_data_and_a_verified_part(tmp_path: Path) -> None:
     assert "total clearing time and energy" in text
     assert "A current-limited source may never open a fuse" in text
     assert "Cut only the red core near the plug" in text
+    assert "The short lead before it, the yellow 5 V wire and both signal wires are unprotected" in text
     assert "as close to pin 1 as practical" in text
     assert "on the red 26 AWG side of the splice" in text
     assert "Keep the fuse out for the open-circuit check" in text
@@ -67,6 +91,8 @@ def test_fused_retest_precedes_installation(tmp_path: Path) -> None:
     text: str = page_text(18, tmp_path)
     steps: tuple[str, ...] = (
         "With the holder empty, check pin 1 to C12 on continuity. It must stay open",
+        "Check C12 directly to A10 for a hidden short. There must be no sustained beep",
+        "Pin 2 to C10 must beep with or without the fuse",
         "Fit the good fuse and close the holder. Pin 1 to C12 must now beep",
         "K1. Continuity",
         "K2. Continuity",

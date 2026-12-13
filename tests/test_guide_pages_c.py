@@ -337,6 +337,10 @@ def test_page_7_wire_prep_gives_the_link_and_seven_jumpers_with_their_cut_table(
     text: str = " ".join(page.text().split())
     for phrase in (
         "about 9 mm of insulation",
+        "Replace a wire if the stripper cuts any strands",
+        "Touch solder to the strands above the tip",
+        "remove the solder, then the iron",
+        "slim enough to slip through its hole without force",
         "Measure from the open tip of one black female housing, housing included",
         "If longer than 14 mm, add twice the difference",
         "14 mm housing and a 3 mm bare end, leaving at least 15 mm of calculated slack",
@@ -414,6 +418,9 @@ def test_page_8_side_views_and_bridge_warning_match_the_specification(generator:
     assert title.font == "Helvetica-Bold" and title.fill == generator.NOTE_TONES["stop"][1]
     full: str = " ".join(page.text().split())
     for phrase in (
+        "solder the link, R1 and LED underneath",
+        "Heat the lead and pad together",
+        "Tack one top pad. Check the module sits level and the pins are upright",
         "Row 12 A-E (E12, C12) carries the unit's +12 V, between the Pi's 5 V (row 11: E11, A11) and the buck's En "
         "(row 13: E13);",
         "LED in H15 and H16, the flat side of the rim towards row 17 (H16).",
@@ -438,11 +445,28 @@ def test_page_9_solders_the_seven_pi_wires_and_tapes_their_female_housings(
     for phrase in (
         "A3, A4, A5, A10, A11, I9 and J16",
         "joints 23 to 29",
+        "Keep insulation just above the board",
+        "lift the braid and iron together",
+        "Rework any joint that moves",
         "Tape all seven female ends. Only the power pair comes off for Step 14 (page 16).",
         "Component side up: each disc gives the Pi header pin that female end will plug onto in Step 18.",
         "Check before Step 8:",
     ):
         assert phrase in text, phrase
+    inspection: Box = card_titled(page, generator, "4. Inspect each joint as it cools")
+    (clear,) = page.find("PASS   Clear gap")
+    (short,) = page.find("STOP   Bridge")
+    assert contains(inspection, clear.box) and contains(inspection, short.box)
+    assert clear.fill == "#0f766e" and short.fill == "#b91c1c"
+    assert clear.box[2] < short.box[0]
+    # The red bridge appears above the stop label only.
+    (bridge,) = [
+        path
+        for path in page.paths
+        if path.stroke == "#b91c1c" and path.points and contains(inspection, (*path.points[0], *path.points[0]))
+    ]
+    assert short.box[0] < bridge.points[0][0] < short.box[2]
+    assert bridge.points[0][1] > short.box[3]
     under_card: Box = card_titled(page, generator, "3. Joints 23 to 29, seen from below")
     view: Any = generator.PAGE9_WIRES_UNDER_VIEW
     for number, hole in enumerate(SPEC_SOLDER_ORDER[:29], 1):

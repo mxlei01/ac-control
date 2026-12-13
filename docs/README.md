@@ -4,6 +4,8 @@ This folder documents the one controller this project builds: a Raspberry Pi Zer
 
 ## [`hardware/`](./hardware/)
 
+- [**Interactive build guide**](./hardware/ac-control-soldering-and-setup-guide.html) ([download the standalone file](https://github.com/mxlei01/ac-control/raw/refs/heads/master/docs/hardware/ac-control-soldering-and-setup-guide.html)). Save the HTML file and open it in a recent browser. All 22 sheets, the board explorer, parts list, troubleshooting and printable PDF work offline. Switch to **Underside** for the mirrored solder joints. The board view is illustrative. Use the PDF printed at 100% for scale checks.
+- **Check log** keeps each controller's readings in the current browser if local storage is available. Use **New controller** for each build. Export the text log before closing a private tab, moving the file or clearing browser data. A tick records your own observation. It cannot verify the hardware. Keep bench instruments and wired computer connections off the installed unit.
 - [**Illustrated guide**](./hardware/ac-control-soldering-and-setup-guide.pdf) (`ac-control-soldering-and-setup-guide.pdf`): 22 pages, one job each, in strict chronological order with no backward page jumps. Print it at 100 %: pages 5 and 6 have drawings at actual size.
 
   | Page | Title | What it is for |
