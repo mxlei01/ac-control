@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>ac-control • Illustrated build guide</title>
+<style>
+@@styles@@
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+        <rect x="1" y="1" width="38" height="38" rx="10" fill="#76e3c5"/>
+        <path d="M7 17h16a5 5 0 1 0-5-5M7 22h21a4 4 0 1 0-4 4M7 27h8a3 3 0 1 1-3 3" fill="none" stroke="#102639" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>
+      <div>ac-control<small>CN105 build guide</small></div>
+    </div>
+    <nav aria-label="Guide resources">
+      <button id="parts">Parts &amp; tools</button>
+      <button id="log">Check log <b id="score"></b></button>
+      <a download="ac-control-soldering-and-setup-guide.pdf" id="pdf" href="data:application/pdf;base64,@@pdf@@">↓ PDF</a>
+    </nav>
+  </div>
+</header>
+<noscript>Enable JavaScript to use the interactive guide, or download the complete printable PDF above.</noscript>
+<main class="wrap">
+  <nav class="phases" aria-label="Build phases" id="phases"></nav>
+  <div class="page-select">
+    <label for="steps" id="counter"></label>
+    <select id="steps" aria-label="Jump to a page"></select>
+    <div id="rail" aria-label="Page shortcuts"></div>
+  </div>
+  <section class="workspace" aria-label="Step overview">
+    <div class="viewer pane">
+      <div class="bar">
+        <strong>Board explorer</strong>
+        <div class="tools">
+          <button data-view="top">Top</button>
+          <button data-view="bottom">Underside</button>
+          <button id="labels" aria-pressed="true">Labels</button>
+          <button data-view="reset">Reset</button>
+        <div class="zoom"><button data-zoom="1.25" aria-label="Zoom in">+</button><button data-zoom="0.8" aria-label="Zoom out">−</button></div>
+        </div>
+      </div>
+      <div class="canvas">
+        <canvas id="board" role="img" aria-label="Interactive cutaway of the assembly. Exact wiring and joint numbers appear in the illustrated instructions."></canvas>
+      </div>
+      <div class="tip">Drag to rotate · Tap a part to inspect · Drag after zooming to pan</div>
+      <p id="info" aria-live="polite"></p>
+    </div>
+    <section class="overview pane">
+      <p class="eyebrow" id="phase"></p>
+      <h1 id="title" aria-live="polite"></h1>
+      <p id="subtitle"></p>
+      <div id="alert"></div>
+      <div id="contents"></div>
+      <button id="read" class="primary wide">Read the illustrated instructions ↓</button>
+    </section>
+  </section>
+  <section class="pane paper" id="instructions">
+    <div class="bar">
+      <h2>Illustrated instructions</h2>
+      <div class="tools">
+        <button id="fit" aria-pressed="true">Full page</button>
+        <button id="detail" aria-pressed="false">Enlarge</button>
+      </div>
+    </div>
+    <div class="panels">
+      <button id="prior" aria-label="Previous panel">‹</button>
+      <select aria-label="Choose an illustration" id="panels"></select>
+      <button id="after" aria-label="Next panel">›</button>
+    </div>
+    <div id="art" tabindex="0" aria-label="Print sheet. Scroll for details."></div>
+  </section>
+  <section class="pane records" id="record">
+    <p class="eyebrow" id="log-title"></p>
+    <h2 id="record-heading"></h2>
+    <div id="entries"></div>
+    <p id="storage" role="status"></p>
+  </section>
+</main>
+<footer>
+  <nav class="wrap bottom" aria-label="Turn pages">
+    <button id="prev">← Back</button>
+    <button id="to-record">Checks &amp; readings</button>
+    <button class="primary" id="next">Next →</button>
+  </nav>
+</footer>
+<dialog id="drawer" aria-labelledby="drawer-title">
+  <div class="bar">
+    <h2 id="drawer-title"></h2>
+    <button id="close">Done</button>
+  </div>
+  <div id="drawer-content"></div>
+</dialog>
+@@artwork@@
+<script id="manual" type="application/json">
+@@manual@@
+</script>
+<script>
+@@viewer@@
+@@app@@
+</script>
+</body>
+</html>

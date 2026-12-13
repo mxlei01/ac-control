@@ -269,9 +269,16 @@ def test_page_12_solders_the_five_cable_cores_and_routes_them_safely(tmp_path: P
         "its contacts) to its tinned core end: each beeps.",
         "in this order: black C10, red C12, yellow J5, white H4 and blue J3 (blue in J3, not A3",
         "Yellow, white and blue go round the row-17 end, off the board, along the column-J edge",
+        "Remove the test header. Support the jacket so it cannot pull on a joint.",
+        "Pause after the red wire.",
         "look under a magnifier for stray strands reaching rows 11 and 13: C11 and C13, and B11, D11, B13 and D13",
+        "Fix any fault before soldering yellow, white and blue.",
+        "check all 34 underside joints and the 16 module pads on top",
+        "Leave all power disconnected for the meter checks.",
     ):
         assert phrase in text, phrase
+    assert text.index("Remove the test header") < text.index("solder underneath in this order")
+    assert text.index("Pause after the red wire") < text.index("After red, look") < text.index("Gently tug each core")
     top_card: Box = cards(page)["2. The cores on the board (top side)"]
     named: set[str] = {item.text for item in page.within(top_card) if re.fullmatch(r"[A-J]\d{1,2}", item.text)}
     assert named == {hole for _, _, _, hole, _ in SPEC_CAVITIES}
@@ -584,7 +591,7 @@ SAFETY_SENTENCES: tuple[tuple[int, str], ...] = (
     (9, "Keep joint 27 (orange A11, 5 V) small; check under a magnifier that nothing nears row 12 (+12 V)."),
     (
         12,
-        "A strand to row 11 puts 12 V on the Pi; one to row 13 puts it on the buck's En (page 8).",
+        "A strand to row 11 puts 12 V on the Pi. A strand to row 13 puts it on the buck's En (page 8).",
     ),
     (13, "The cable is not plugged into the indoor unit."),
     (13, "for K9 and K12 untape an end, probe, re-tape. Pin 1 purple, 4 orange, 6 black, 8 blue, 9 brown, 10 green, "),

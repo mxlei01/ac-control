@@ -8233,14 +8233,20 @@ def _draw_page_7(c: canvas.Canvas) -> None:
         "You need:",
         f"About {LINK_OFFCUT:g} mm of {LINK_WIRE}, and "
         f"{number_word(len(BOARD_LAYOUT.pi_wires))} female-to-female jumpers from {_PAGE3_JUMPER_SOURCE}. Tools: "
-        f"flush cutters, {CABLE.awg} AWG stripper, steel rule, soldering iron (330 to 370 °C), solder, eye protection.",
+        f"flush cutters, {CABLE.awg} AWG stripper, steel rule, soldering iron (330 to 370 °C), stand, rosin-core "
+        "solder, magnifier, eye protection and fume extraction.",
         "info",
         bottom=bottom + 6,
     )
     steps: tuple[str, ...] = (
+        "Leave all power leads disconnected. Put on eye protection and start fume extraction. Set the iron in its "
+        "stand. When hot, clean the tip and coat it with a little solder.",
         f"Make the ground link ({BOARD_LAYOUT.link[0]} to {BOARD_LAYOUT.link[1]}): cut about {LINK_OFFCUT:g} mm of "
-        f"wire, strip both ends so about {LINK_INSULATION:g} mm of insulation remains in the middle (drawing A), "
-        "twist the strands and tin both bare ends.",
+        f"wire, strip both ends so about {LINK_INSULATION:g} mm of insulation remains in the middle (drawing A). "
+        "Twist each bundle of strands together. Replace a wire if the stripper cuts any strands.",
+        "Tin both bare ends in turn. Support the insulated wire and heat the copper from below. Touch solder to the "
+        "strands above the tip. As soon as it flows along the strands, remove the solder, then the iron. Hold the "
+        "wire still until cool.",
         f"Pick the {number_word(len(BOARD_LAYOUT.pi_wires))} jumpers in Card 3's exact colours: "
         f"{join_words([wire.colour for wire in BOARD_LAYOUT.pi_wires])}. Put any {not_used} jumpers back in the kit.",
         f"Check the housing length. If longer than {JUMPER_HOUSING:g} mm, add twice the difference to Card 3's cut "
@@ -8248,7 +8254,9 @@ def _draw_page_7(c: canvas.Canvas) -> None:
         "Measure from the open end of one housing (drawing B) and cut. That female end goes on the Pi; discard "
         "the rest of the jumper.",
         f"Strip the cut end {CABLE.core_strip:g} mm, twist the strands tight and tin it lightly with solder so no "
-        "strand splays when pushed into the board.",
+        "strand splays when pushed into the board. Keep heat away from the female housing.",
+        "Under a magnifier, check that the insulation is intact and each tinned end is slim enough to slip through "
+        "its hole without force. If solder forms a ball or the insulation has shrunk back, remake that wire.",
     )
     y = _draw_steps(c, x, y - 13, tw, steps, gap=5.0, bottom=bottom + 6)
     _draw_note(
@@ -8715,9 +8723,11 @@ def _draw_page_8(c: canvas.Canvas) -> None:
         x,
         content_top - 12,
         text_w,
-        "All parts sit on the top side, where row numbers and column letters are printed. You need the checked bare "
+        "Parts sit on the printed side. You need the checked bare "
         f"board ({page_ref('board')}), the tinned link ({page_ref('wire-prep')}), R1, the buck converter with a "
-        f"4-pin header, the level converter with two 6-pin headers, and the LED. {SOLDERING_CARE}",
+        f"4-pin header, the level converter with two 6-pin headers, and the LED. {SOLDERING_CARE} "
+        "With power off, solder the link, R1 and LED underneath in the order below. Heat the lead and pad together. "
+        "Feed solder to their junction until it spreads over both. Remove solder, then iron. Hold still until cool.",
         bottom=bottom + 6,
     )
     indent: float = 19.0
@@ -8794,9 +8804,12 @@ def _draw_page_8(c: canvas.Canvas) -> None:
         hx - 2,
         hy + 3,
         right_w - 16,
+        "Use rosin-core solder, iron stand, fume extraction, magnifier and flush cutters. "
+        "Tack one top pad. Check the module sits level and the pins are upright before finishing the row. "
         f"Seated, the level converter stands about {LEVEL_CONVERTER.height:g} mm above the board and the buck "
         f"about {BUCK_CONVERTER.height:g} mm. Under the board, trim the link, R1 and LED leads short but leave the "
-        f"header pins: their tails reach about {PAGE7_TAIL:g} mm and the case leaves {tail_room:g} mm.",
+        f"header pins: their tails reach about {PAGE7_TAIL:g} mm and the case leaves {tail_room:g} mm. "
+        "Catch each offcut with the flush cutters pointed away from you. Clear all clippings.",
         bottom=bottom + 4,
     )
     _draw_note(
@@ -8838,6 +8851,79 @@ def _draw_board_pi_wires(c: canvas.Canvas, view: BoardView, layout: BoardLayout)
     return (extent[0], disc_y - disc_r, extent[2], extent[3]), labels
 
 
+def _page9_joint_examples(c: canvas.Canvas, left: float, top: float, width: float, bottom: float) -> None:
+    """Show separate fillets beside a solder bridge between two strips.
+
+    Args:
+        c: ReportLab canvas.
+        left: Card left edge.
+        top: Card top edge.
+        width: Full card width.
+        bottom: Lowest edge of the card.
+
+    """
+    y: float = _draw_card(c, left, top, width, bottom, "4. Inspect each joint as it cools")
+    x: float = left + 8
+    tw: float = width - 16
+    y = _draw_paragraph(c, x, y - 13, tw, "Side view of adjacent strips, solder side up.", bottom=bottom)
+    pad_y: float = y - 30
+    for offset, label, colour in ((0.25, "PASS   Clear gap", TEAL), (0.75, "STOP   Bridge", STOP)):
+        centre: float = left + offset * width
+        c.saveState()
+        c.setFillColor(colors.HexColor(BOARD_FILL))
+        c.rect(centre - 39, pad_y - 11, 78, 8, stroke=0, fill=1)
+        c.setStrokeColor(colors.HexColor(MUTED))
+        c.setLineWidth(0.8)
+        for lead in (centre - 17, centre + 17):
+            c.setFillColor(colors.HexColor(PAD_FILL))
+            c.rect(lead - 13, pad_y - 3, 26, 3, stroke=1, fill=1)
+            c.rect(lead - 2, pad_y - 11, 4, 35, stroke=1, fill=1)
+            c.setFillColor(colors.HexColor("#cbd5e1"))
+            joint = c.beginPath()
+            joint.moveTo(lead - 12, pad_y)
+            joint.curveTo(lead - 4, pad_y + 2, lead - 3, pad_y + 7, lead - 2, pad_y + 16)
+            joint.lineTo(lead + 2, pad_y + 16)
+            joint.curveTo(lead + 3, pad_y + 7, lead + 4, pad_y + 2, lead + 12, pad_y)
+            joint.close()
+            c.drawPath(joint, stroke=1, fill=1)
+        if colour == STOP:
+            c.setFillColor(colors.HexColor("#fca5a5"))
+            c.setStrokeColor(colors.HexColor(STOP))
+            bridge = c.beginPath()
+            bridge.moveTo(centre - 13, pad_y)
+            bridge.curveTo(centre - 12, pad_y + 12, centre + 12, pad_y + 12, centre + 13, pad_y)
+            bridge.close()
+            c.drawPath(bridge, stroke=1, fill=1)
+        c.restoreState()
+        _text(c, centre, pad_y - 24, label, "Helvetica-Bold", BODY_SIZE, colour, "centre", max_width=tw / 2)
+    y = _draw_steps(
+        c,
+        x,
+        pad_y - 42,
+        tw,
+        (
+            "Check for a smooth slope from wire to pad. A ball sitting on the wire with a gap at the pad needs "
+            "reheating. Touch the iron to both surfaces until the solder flows, then let it cool undisturbed.",
+            "If solder joins adjacent strips, lay clean desoldering braid on the bridge. Heat through the braid. "
+            "As solder soaks in, lift the braid and iron together. If stuck, reheat before lifting.",
+            "Let the board cool. Use the magnifier to check for a clear gap and loose strands. Gently tug each "
+            "insulated wire. Rework any joint that moves.",
+        ),
+        gap=5,
+        bottom=bottom + 4,
+    )
+    _draw_note(
+        c,
+        x,
+        y - 6,
+        tw,
+        "Stop for damage.",
+        "Repair lifted pads or damaged insulation before power.",
+        "stop",
+        bottom=bottom + 4,
+    )
+
+
 def _draw_page_9(c: canvas.Canvas) -> None:
     """Draw page 9 (Step 7): solder the seven Pi wires into the board (joints 23 to 29) and tape their female ends.
 
@@ -8857,7 +8943,9 @@ def _draw_page_9(c: canvas.Canvas) -> None:
     right_x: float = MARGIN + left_w + 6.0
     right_w: float = PAGE_W - MARGIN - right_x
 
-    content_top: float = _draw_card(c, MARGIN, CONTENT_TOP, left_w, bottom, "1. Solder joints 23 to 29")
+    inspect_top: float = 359.0
+    work_bottom: float = inspect_top + 6
+    content_top: float = _draw_card(c, MARGIN, CONTENT_TOP, left_w, work_bottom, "1. Solder joints 23 to 29")
     x: float = MARGIN + 8
     tw: float = left_w - 16
     wire_step: SolderStep = SOLDER_STEPS[5]
@@ -8867,12 +8955,15 @@ def _draw_page_9(c: canvas.Canvas) -> None:
         content_top - 6,
         tw,
         "You need:",
-        f"Board ({page_ref('soldering')}), seven tinned jumpers ({page_ref('wire-prep')}), masking tape, iron, solder.",
+        f"Board ({page_ref('soldering')}), seven tinned jumpers ({page_ref('wire-prep')}), masking tape, iron, solder. "
+        "Use a stand, fume extraction, eye protection, magnifier and desoldering braid.",
         "info",
         bottom=bottom + 6,
     )
     steps: tuple[str, ...] = (
-        f"Push each tinned end down from the top side ({wire_step.text}) and solder underneath, joints 23 to 29.",
+        "Keep the board unpowered and the Pi separate. Work one wire at a time in the table order.",
+        f"Push each tinned end down from the top side ({wire_step.text}) and solder underneath, joints 23 to 29. "
+        "Keep insulation just above the board. Heat the wire and pad together, feed solder and hold still as it cools.",
         "Lead A3-A11 off column A. Lead grey (I9) along row 9 and brown (J16) along row 14, over holes that hold "
         "nothing, off column A.",
         "Keep joint 27 (orange A11, 5 V) small; check under a magnifier that nothing nears row 12 (+12 V).",
@@ -8897,7 +8988,8 @@ def _draw_page_9(c: canvas.Canvas) -> None:
         )
         for wire in layout.pi_wires
     )
-    _draw_table(c, x, y - 8, cols, rows, bottom=bottom + 4)
+    _draw_table(c, x, y - 8, cols, rows, bottom=work_bottom + 4)
+    _page9_joint_examples(c, MARGIN, inspect_top, left_w, bottom)
 
     split_y: float = 376.0
     top_card: float = _draw_card(c, right_x, CONTENT_TOP, right_w, split_y, "2. Wire routes on the top side")
@@ -9689,7 +9781,7 @@ def _draw_page_12(c: canvas.Canvas) -> None:
         "You need:",
         f"Board from Step 7 ({page_ref('solder-wires')}), crimped cable from Step 9 ({page_ref('cable')}), jacket "
         f"knife, steel rule, {CABLE.awg} AWG stripper, {CABLE.test_header} test header, multimeter, soldering iron "
-        "and magnifier.",
+        "and magnifier. Use cutters, stand, rosin-core solder, fume extraction, eye protection and braid.",
         "info",
         bottom=bottom + 6,
     )
@@ -9705,22 +9797,31 @@ def _draw_page_12(c: canvas.Canvas) -> None:
     blue_wire: PiWire = next(wire for wire in layout.pi_wires if wire.colour == "blue")
     probe_rests: tuple[str, ...] = seat_holes("BUCK.Vin", layout) + seat_holes("BUCK.5V", layout)
     steps: tuple[str, ...] = (
-        f"At the board end, strip the jacket back {CABLE.jacket_strip:g} mm. Cut each core to its free length from "
+        "Keep the cable off the unit and the Pi wires taped. Disconnect all power. "
+        f"At the board end, strip the jacket back {CABLE.jacket_strip:g} mm. Reject nicked insulation. "
+        "Cut each core to its free length from "
         f"the jacket's end: {_page8_length_groups(layout)}. Strip each {CABLE.core_strip:g} mm, twist the strands and "
         f"tin them. Allow at least {CORE_MARGIN:g} mm of slack past the case's floor tie ({page_ref('assembly')}).",
         f"Check the plug before soldering: seen from the wire side, colours run "
         f"{', '.join(pin.core for pin in CN105_PINS)} from cavity 1. On continuity, probe each contact through the "
         f"{CABLE.test_header} test header (nothing else goes into the plug: a probe can spread its contacts) to its "
-        "tinned core end: each beeps. Then probe every pair of contacts: none beeps.",
-        f"Push each core in from the top and solder underneath in this order: {order} (blue in {blue_core.hole}, not "
-        f"{blue_wire.hole}, which holds the blue Pi wire). {capitalized(join_words(on_board))} lie on the board "
+        "tinned core end: each beeps. Keep the five bare ends apart. Then probe every pair of contacts: none beeps.",
+        "Remove the test header. Support the jacket so it cannot pull on a joint. "
+        f"{capitalized(join_words(on_board))} lie on the board "
         f"between hole rows, clear of {join_words(list(probe_rests))} (probe holes at the unit). "
         f"{capitalized(off_names)} go round the row-{end_row} end, off the board, along the column-{edge} edge so "
         f"they never cross the screw beside row {end_row} or the +12 V strip ({strip_of_red}).",
+        f"Push each core in from the top and solder underneath in this order: {order} (blue in {blue_core.hole}, not "
+        f"{blue_wire.hole}, which holds the blue Pi wire). Keep insulation just above the board. Heat the pad and wire "
+        "together, feed solder and let each joint cool before moving it. Pause after the red wire.",
         f"After red, look under a magnifier for stray strands reaching {stray_strand_holes(layout)}. A strand to "
-        f"row {strip_of(hole_of('BUCK.5V', layout))[0]} puts 12 V on the Pi; one to row "
-        f"{strip_of(hole_of('BUCK.En', layout))[0]} puts it on the buck's En ({page_ref('soldering')}). All 34 "
-        "joints on the board are now complete.",
+        f"row {strip_of(hole_of('BUCK.5V', layout))[0]} puts 12 V on the Pi. A strand to row "
+        f"{strip_of(hole_of('BUCK.En', layout))[0]} puts it on the buck's En ({page_ref('soldering')}). "
+        f"Fix any fault before soldering {off_names}.",
+        "Let the board cool. Gently tug each core. Under magnification, check all 34 underside joints and the "
+        "16 module pads on top. "
+        "Remove stray strands and clippings. Wick away any solder joining separate strips, then inspect again. "
+        "Leave all power disconnected for the meter checks.",
     )
     y = _draw_steps(c, x, y - 11, tw, steps, gap=4.0, bottom=bottom + 6)
     cols: tuple[Column, ...] = (
@@ -9920,9 +10021,9 @@ def _page9_intro_card(c: canvas.Canvas, layout: BoardLayout) -> None:
         x,
         y - 4,
         width,
-        "Continuity beeps when the probes are joined; a check passes on no beep, whatever the display shows (kOhm "
-        f"figures in brackets are for resistance mode; only {resistance} needs it). The diode test shows a drop in "
-        "volts one way and open (usually OL) the other.",
+        "Disconnect USB and the bench supply. Check on DC volts that the rails are discharged. Touch the tips "
+        f"together on continuity to hear a beep. Follow each row. Use ohms for {resistance}. Diode mode reads "
+        "a drop in volts or OL (open).",
         bottom=bottom + 4,
     )
     y = _draw_paragraph(
@@ -10322,6 +10423,78 @@ def _page10_legend() -> tuple[tuple[str, str], ...]:
     )
 
 
+def _page14_ground_checks(c: canvas.Canvas, y: float, bottom: float) -> None:
+    """Show the shared return and the rails to check with the case assembled.
+
+    Args:
+        c: ReportLab canvas.
+        y: Top of the table below the parts list.
+        bottom: Lower edge of the card.
+
+    """
+    return_core: CableCore = core_for_net("GND")
+    ground: str = wire_for_net("GND").hole
+    module_grounds: tuple[str, ...] = tuple(hole_of(pin) for pin in ("BUCK.GND", "LLC.GND_LV", "LLC.GND_HV"))
+    rails: tuple[str, ...] = (
+        core_for_net("VIN").hole,
+        core_for_net("5V_HV").hole,
+        wire_for_net("5V_PI").hole,
+        wire_for_net("3V3").hole,
+    )
+    under: float = _draw_table(
+        c,
+        MARGIN + 8,
+        y,
+        (Column(f"Black tip on {ground}", 103), Column("Continuity", 75)),
+        (
+            (f"Plug {return_core.pin}, {return_core.hole}, " + ", ".join(module_grounds), "Each beeps"),
+            (", ".join(rails), "No steady beep"),
+        ),
+        size=8,
+        bottom=bottom + 4,
+    )
+    under = _draw_paragraph(
+        c,
+        MARGIN + 8,
+        under - 12,
+        178,
+        "After mounting, keep power off. Touch the red tip to each point. A capacitor can cause a "
+        "brief chirp. Stop for sustained low resistance on any supply or a broken ground.",
+        size=8,
+        bottom=bottom + 4,
+    )
+    _draw_paragraph(c, MARGIN + 8, under - 2, 178, "[ ] Mounted checks passed     Initials ______", bottom=bottom + 4)
+
+
+def _page14_plug_checks(c: canvas.Canvas, x: float, y: float, width: float) -> None:
+    """Keep the pin map and bridge tests beside the assembled board during the recheck.
+
+    Args:
+        c: ReportLab canvas.
+        x: Left edge of the legend.
+        y: Top of the table.
+        width: Width of the legend.
+
+    """
+    pins: str = ", ".join(f"{core.pin}-{core.hole}" for core in sorted(BOARD_LAYOUT.cores, key=lambda core: core.pin))
+    vin: str = core_for_net("VIN").hole
+    lv: str = wire_for_net("3V3").hole
+    rx: str = wire_for_net("PI_RX").hole
+    _draw_table(
+        c,
+        x,
+        y,
+        (Column("Red tip first", width - 52), Column("Expect", 52)),
+        (
+            (pins, "Each beeps"),
+            ("All 10 plug pairs, lower pin first", "No steady beep"),
+            (f"{vin}-{wire_for_net('5V_PI').hole}, {vin}-{hole_of('BUCK.En')}", "No beep"),
+            (f"{lv}-{core_for_net('5V_HV').hole}, {wire_for_net('PI_TX').hole}-{rx}, {rx}-{lv}", "No beep"),
+        ),
+        bottom=PAGE10_ROW_BOTTOM + 5,
+    )
+
+
 def _draw_page_14(c: canvas.Canvas) -> None:
     """Draw page 14 (Step 12): mount the Pi, the interface board and the cable tie inside the case.
 
@@ -10358,6 +10531,7 @@ def _draw_page_14(c: canvas.Canvas) -> None:
         y -= 5
         _page10_legend_symbol(c, kind, legend_x + symbol_w / 2 - 2, y + 2.6)
         y = _draw_paragraph(c, legend_x + symbol_w + 2, y, legend_w - symbol_w - 2, text, bottom=PAGE10_ROW_BOTTOM + 4)
+    _page14_plug_checks(c, legend_x, y - 7, legend_w)
 
     left_w: float = 194.0
     need_top: float = _draw_card(c, MARGIN, PAGE10_ROW_BOTTOM - 6, left_w, bottom, "2. You need for Step 12")
@@ -10374,7 +10548,10 @@ def _draw_page_14(c: canvas.Canvas) -> None:
         f"One nylon cable tie (no wider than {CABLE_TIE_WIDTH:g} mm, {CABLE_TIE_MIN_LENGTH:g} mm or longer).",
         f"Paint, M2.5 screwdriver, flush cutters, multimeter and {CABLE.test_header} test header.",
     )
-    _draw_steps(c, MARGIN + 8, need_top - 12, left_w - 16, needs, gap=2.5, bottom=bottom + 4, marker="bullet")
+    under: float = _draw_steps(
+        c, MARGIN + 8, need_top - 12, left_w - 16, needs, gap=2.5, bottom=bottom + 4, marker="bullet"
+    )
+    _page14_ground_checks(c, under - 5, bottom)
 
     rx: float = MARGIN + left_w + 6.0
     rw: float = PAGE_W - MARGIN - rx
@@ -10408,8 +10585,10 @@ def _draw_page_14(c: canvas.Canvas) -> None:
             f"With the cable still unplugged, do {join_words([meter_check(name).key for name in PAGE14_RECHECKS])} "
             "again. Use the test header. Check each core to its hole and every contact pair for shorts. "
             f"If one fails, fix it and do all {number_word(len(METER_CHECKS))} again.",
+            "Check for stray strands, pinched insulation and screws touching wires. Use both tables. "
+            "If gently moving the cable changes continuity, stop and repair the joint.",
         ),
-        gap=2.0,
+        gap=1.5,
         bottom=bottom + 6,
     )
     _draw_note(
@@ -10492,7 +10671,7 @@ def _draw_page_15(c: canvas.Canvas) -> None:
         width - 20,
         f"Open case with the {number_word(len(BOARD_LAYOUT.pi_wires))} Pi wires taped off, "
         f"{CABLE.test_header} test header, isolated current-limited bench supply, insulated test leads, "
-        "multimeter, tape and a pen. Work on a dry insulating surface.",
+        "multimeter, tape and a pen. Work on a dry insulating surface. Leave protective earth intact on all equipment.",
         size=8.5,
     )
     _draw_note(
@@ -10562,6 +10741,9 @@ def _draw_page_15(c: canvas.Canvas) -> None:
         top - 16,
         width - 20,
         (
+            "Confirm isolated outputs in the supply manual. With all gear unplugged and discharged, check from "
+            "the supply's negative output to its earth terminal if present. Stop for a low-resistance path. "
+            "An open reading alone cannot prove isolation.",
             f"Set {_BENCH_VOLTS} and a low current limit for the unloaded converter. With the supply separate, "
             "check its polarity and setting on DC volts. Turn the output OFF and wait for it to discharge.",
             _page15_bench_inputs(),
@@ -10572,8 +10754,8 @@ def _draw_page_15(c: canvas.Canvas) -> None:
             f"Turn the output OFF. Wait for the supply and meter to read below {DEAD_READING:g} V before removing "
             "either probe. Disconnect the supply leads from the supply.",
         ),
-        size=9.5,
-        gap=8,
+        size=9,
+        gap=5,
         bottom=bottom + 5,
     )
     under = _draw_note(
@@ -10702,7 +10884,8 @@ def _draw_page_16(c: canvas.Canvas) -> None:
         f"Open controller with the configured Pi, {CABLE.test_header} with insulated leads, isolated current-limited "
         "12 V supply, multimeter, insulated clips, tape, computer on the same Wi-Fi and a recorder fast enough to "
         "resolve current pulses and voltage dips. Use a logging supply or a DC current probe and scope for current. "
-        "Keep CN105 and USB disconnected.",
+        "Keep CN105 and USB disconnected. Check the recorder and probes for earth paths. A scope ground clip can "
+        "earth the circuit. Use isolated inputs as needed. Never lift protective earth.",
         size=9,
         bottom=633,
     )
@@ -10887,8 +11070,8 @@ def _draw_page_17(c: canvas.Canvas) -> None:
         x,
         top - 92,
         w,
-        f"{FUSE_NAME} can interrupt downstream overcurrent on red only. The short length before it and the "
-        "other cores remain unprotected. A 12 V to 5 V bridge can still destroy the Pi.",
+        f"{FUSE_NAME} covers downstream overcurrent on red only. The short lead before it, the yellow 5 V wire "
+        "and both signal wires are unprotected. A 12 V to 5 V bridge can still destroy the Pi.",
         size=8.3,
         bottom=300,
     )
@@ -10955,7 +11138,7 @@ def _draw_page_18(c: canvas.Canvas) -> None:
     _draw_page_frame(c, PAGE18_FUSE_CHECK_KEY)
     x: float = MARGIN + 10
     w: float = _BENCH_WIDTH - 20
-    red: CableCore = _BENCH_POWER[0]
+    red, black = _BENCH_POWER
     bottom: float = _draw_step_gate(
         c,
         "Check before Step 17:",
@@ -10982,13 +11165,15 @@ def _draw_page_18(c: canvas.Canvas) -> None:
         (
             f"Leave the Pi disconnected and CN105 and USB clear. Mate the unpowered header to the cable with no "
             f"supply attached. With the holder empty, check pin {red.pin} to {red.hole} on continuity. It must "
-            "stay open. A beep means a path bypasses the holder.",
+            f"stay open. A beep means a path bypasses the holder. Check {red.hole} directly to "
+            f"{wire_for_net('GND').hole} for a hidden short. There must be no sustained beep. "
+            f"Pin {black.pin} to {black.hole} must beep with or without the fuse.",
             f"Check {FUSE_NAME} against the verified part number. Test the fuse alone for continuity. Fit the "
             f"good fuse and close the holder. Pin {red.pin} to {red.hole} must now beep.",
             *_page18_rechecks(),
         ),
-        size=8.8,
-        gap=6,
+        size=8.6,
+        gap=4,
         bottom=516,
     )
     _draw_note(
@@ -11898,8 +12083,8 @@ def _page22_log_rows() -> tuple[tuple[TableCell, ...], ...]:
         ),
         (
             f"Step 11 ({page_ref('meter-checks')})",
-            "All twelve unpowered meter checks (cable unplugged, seven wires taped off Pi)",
-            "[ ] K1-K4   [ ] K5-K8   [ ] K9-K12",
+            "K1-K12 unpowered, mounting rechecks, then bench earth check before power",
+            "[ ] K1-K12  [ ] Return  [ ] Rails  [ ] Earth",
         ),
         (
             f"Step 16 ({page_ref('fuse-check')})",
