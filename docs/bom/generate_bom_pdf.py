@@ -88,8 +88,9 @@ HTTPS_URL: re.Pattern[str] = re.compile(r"https://[^\s/]+\S*")
 # The power rule the key ends with: the controller runs from CN105, and the USB supply only ever powers the bare Pi
 # on the desk. Pin 4 is the Pi's 5 V pin, which the buck converter feeds.
 POWER_RULE: str = (
-    "The controller is powered from the indoor unit's CN105 through the buck converter. The USB supply is only for "
-    "setting the bare Pi up on the desk: never power the Pi from USB while its pin-4 wire is connected."
+    "Verify the rating and fit F1 before connecting to CN105. Never bypass the fuse. The indoor unit powers the Pi "
+    "through F1 and the buck converter. Use USB only to set up the bare Pi. Never power the Pi from USB while its "
+    "pin-4 wire is connected."
 )
 # The project the printed parts come from, which the key names.
 CASE_PROJECT: str = "enclosure/output/case/ac_control_case.3mf"

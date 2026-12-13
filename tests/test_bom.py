@@ -96,7 +96,7 @@ SPEC_LED_MEANING: str = (
 SPEC_METER_CHECKS: tuple[str, ...] = tuple(f"K{number}" for number in range(1, 13))
 SPEC_DIODE_CHECKS: tuple[str, ...] = ("K5", "K8")
 SPEC_PLUG_CHECKS: tuple[str, ...] = ("K1", "K2", "K8", "K9")
-# What the service manual accepts on CN105's +12 V supply (specification section 8, step 4).
+# The service manual's diagnostic range at the control board.
 SPEC_SUPPLY_RANGE: str = "9 to 13 V"
 # The consumables line, which several tests name. Round 3 added a strip of card for a tall LED and the correction took
 # it out again: the line is as it was before the round.
@@ -1130,7 +1130,7 @@ def test_bom_has_no_retired_rows_or_words(recording: Recording) -> None:
     drawn: str = _normal(" ".join(item.text for item in recording.drawn))
     assert retired_phrases(drawn) == []
     text: str = BOM_CSV.read_text(encoding="utf-8-sig")
-    for phrase in (r"enclosure/output/bench", r"\bunplugged\b", r"\bharness\b", r"\bbench\b"):
+    for phrase in (r"enclosure/output/bench", r"\bunplugged\b", r"\bharness\b", r"\bbench.only\b"):
         assert re.search(phrase, drawn, re.IGNORECASE) is None, phrase
         assert re.search(phrase, text, re.IGNORECASE) is None, phrase
     # "Hold" as a status is gone; "hold the probes" as a verb is fine.
@@ -1192,6 +1192,7 @@ GUIDE_PARTS: dict[str, Callable[[dict[str, str]], bool]] = {
     "Cable": _part("30-01283"),
     "Plug housing": _part("PAP-05V-S"),
     "Crimp contacts": _part("SPHD-002T-P0.5"),
+    "Inline fuse F1": _item_has("F1 inline fuse"),
     "Screws": _item_has("screw, M2.5"),
     "Cable tie": _item_has("cable tie"),
     "Mounting strips": _item_has("adhesive mounting strips"),
@@ -1243,9 +1244,8 @@ def test_every_part_of_the_guide_model_has_its_row_and_quantity(guide: ModuleTyp
     assert "so buy at least the run plus 325 mm." in cable["Notes"]
 
 
-# The rows of the first four sections that the guide's `PARTS` does not list, each with the reason it belongs. Nothing
-# else may be a part: the circuit is MiniSplitPi's, with no fuse, diode, capacitor or extra resistor (specification
-# section 0, rule 2).
+# The rows of the first four sections that the guide's `PARTS` does not list, each with the reason it belongs.
+# Every electrical component, including the inline fuse, belongs in the guide itself.
 PARTS_NOT_IN_THE_GUIDE: dict[str, str] = {
     "Pin header, 2x20 male, 2.54 mm": "only for a Pi sold without its header",
     "Printed base": "printed from the case project",
@@ -1259,7 +1259,7 @@ PARTS_NOT_IN_THE_GUIDE: dict[str, str] = {
 def test_every_part_row_is_a_part_of_the_guide_or_a_named_extra() -> None:
     """Each line of the first four sections is one part of the guide's `PARTS` or one of the named extras.
 
-    The reverse of the test above: a part that the guide does not list, such as a fuse, a panel clip or a breadboard of
+    The reverse of the test above: a part that the guide does not list, such as a diode, a panel clip or a breadboard of
     a retired build, fails here.
 
     """
@@ -1295,6 +1295,7 @@ MANIFEST: tuple[tuple[str, str, str, str], ...] = (
     ("Cable, 5 cores, 26 AWG stranded, black", "CN105 cable", "Required", "1"),
     ("Factory-crimped PA lead, 12 in, 22 AWG", "CN105 cable", "If needed", "3"),
     ("Heat-shrink tubing, 2 to 3 mm before shrinking", "CN105 cable", "If needed", "5"),
+    ("F1 inline fuse and insulated holder, DC-rated", "CN105 cable", "Required", "1"),
     ("Printed base", "Case and fasteners", "Required", "1"),
     ("Printed lid", "Case and fasteners", "Required", "1"),
     ("Filament, PETG, 1.75 mm", "Case and fasteners", "Required", "64.99"),
@@ -1325,6 +1326,8 @@ MANIFEST: tuple[tuple[str, str, str, str], ...] = (
     ("Crimp micrometer with a blade anvil", "Tools", "Optional", "1"),
     # Round 3 close-out: the pull test holds the contact by its mating box in pliers (guide page 11).
     ("Pliers, flat or snipe-nose", "Tools", "Tool", "1"),
+    ("Current-limited 12 V DC bench supply and insulated leads", "Shared by all controllers", "Tool", "1"),
+    ("Current recorder for startup and operating peaks", "Shared by all controllers", "Tool", "1"),
     ("USB power supply with a micro-USB cable, 5.1 V 2.5 A", "Shared by all controllers", "Tool", "1"),
     # For the desk measurement of the bare Pi's current (guide page 4); never on the unit.
     ("USB power meter, inline, micro-USB", "Shared by all controllers", "Optional", "1"),
@@ -1344,6 +1347,36 @@ def test_every_line_is_the_one_the_build_expects() -> None:
         (_ohm(row["Item"]), row["Section"], row["Status"], row[QTY]) for row in _csv_rows(BOM_CSV)
     ]
     assert found == list(MANIFEST)
+
+
+def test_f1_and_its_bench_equipment_protect_the_red_supply_path(guide: ModuleType) -> None:
+    """Require a fuse for each unit and the means to measure its load before selecting a rating.
+
+    Args:
+        guide: The guide generator.
+
+    """
+    fuse: dict[str, str] = _row("F1", GUIDE_PARTS["Inline fuse F1"])
+    assert (fuse["Section"], fuse["Status"], fuse[QTY]) == ("CN105 cable", "Required", "1")
+    assert "in series with the red +12 V core as close to CN105 pin 1 as practical, before C12" in fuse["Purpose"]
+    assert "two insulated terminations for 26 AWG stranded wire" in fuse["Purpose"]
+    assert "Rating unverified" in fuse["Notes"]
+    assert "interrupting ratings" in fuse["Notes"] and "clearing time" in fuse["Notes"]
+    assert "Never bypass F1." in fuse["Notes"]
+    assert not any(fuse[key] for key in ("Manufacturer part number", "Purchase record index", "Price USD", "Link"))
+    assert "F1 near the plug" in _row("cable", _part("30-01283"))["Purpose"]
+    assert "Verify the rating and fit F1 before connecting to CN105" in _load_generator().POWER_RULE
+
+    supply: dict[str, str] = _row("bench supply", _item_has("current-limited", "12 V DC", "insulated leads"))
+    assert "Keep CN105 and USB disconnected." in supply["Purpose"]
+    assert "With output off, connect +12 V to test header pin 1 and return to pin 2." in supply["Purpose"]
+    assert "Disconnect the bench supply and all test equipment before connecting to CN105." in supply["Notes"]
+    assert "Leave pins 3 to 5 isolated." in _row("test header", _part("B05B-PASK"))["Purpose"]
+    recorder: dict[str, str] = _row("startup current recorder", _item_has("Current recorder"))
+    assert "pulse duration and peak current" in recorder["Purpose"]
+    assert "Repeat with F1 fitted" in recorder["Purpose"]
+    assert "bench supply" in " ".join(guide.tools())
+    assert "inrush recorder" in " ".join(guide.tools())
 
 
 def _module_rows(module: Any, placement: Any) -> list[tuple[list[str], list[str]]]:
@@ -1380,7 +1413,7 @@ def test_converter_rows_follow_the_board_layout(guide: ModuleType) -> None:
     red: Any = guide.core_for_net("VIN")
     pi_5v: Any = guide.wire_for_net("5V_PI")
     assert (
-        f"Turns CN105's +12 V (the {guide.cn105_pin(red.pin).core} core, in {red.hole}) into 5 V for the Pi "
+        f"Turns CN105's +12 V (the {guide.cn105_pin(red.pin).core} core after F1, in {red.hole}) into 5 V for the Pi "
         f"(pin {pi_5v.pin}, the wire in {pi_5v.hole}). It sits on a {len(buck_holes)}-pin piece of its own header in "
         f"{guide.hole_range(tuple(buck_holes))} ({', '.join(buck_labels)}), its body towards column "
         f"{guide.BOARD_COLUMNS[-1]}." == buck["Purpose"]
@@ -1556,9 +1589,9 @@ def test_seven_pi_wires_follow_the_layout(guide: ModuleType) -> None:
         "controller you build." in row["Notes"]
     )
     assert re.search(r"no role|five (full )?sets|five controllers", row["Notes"]) is None
-    # Each cut length covers the wire's run with the guide's margin.
+    # The housing and the stripped end are part of the cut length, outside the flexible run.
     for wire in wires:
-        assert wire.cut_length >= guide.pi_wire_run(wire) + guide.WIRE_MARGIN, wire
+        assert wire.cut_length - 14.0 - 3.0 >= guide.pi_wire_run(wire) + 15.0, wire
 
 
 def test_cable_plug_and_contacts_follow_the_model(guide: ModuleType) -> None:
@@ -1604,7 +1637,7 @@ def test_cable_plug_and_contacts_follow_the_model(guide: ModuleType) -> None:
     assert f"{cable.awg} AWG" in wire["Item"]
     assert f"{cable.cores} cores" in wire["Item"]
     for core in cores:
-        assert core.free_length >= guide.core_run(core) + guide.CORE_MARGIN, core
+        assert core.free_length - 3.0 >= guide.core_run(core) + 10.0, core
 
     # If crimping fails: the model's factory-crimped leads, three cut in half.
     fallback: dict[str, str] = _one_row(rows, "factory-crimped lead", _part("APAPA22K305"))
@@ -1807,7 +1840,7 @@ def test_adhesive_strips_are_required_and_name_their_type() -> None:
     # show its case on the side and underneath.
     assert strips["Purpose"] == (
         "Fix the case to the outside of the indoor unit after commissioning, with the Pi shut down, the breaker off "
-        "and the lid on (guide page 17), on the unit's side, as MiniSplitPi did with removable poster "
+        "and the lid on (guide page 21), on the unit's side, as MiniSplitPi did with removable poster "
         "strips (it fixed its case on the side or underneath; under a wall unit are its outlet and vanes)."
     )
     assert "Choose the place before the cable is measured:" in strips["Notes"]
@@ -1893,10 +1926,7 @@ def test_tool_rows_follow_the_model(guide: ModuleType) -> None:
     readings: str = guide.number_word(len(guide.FIRST_POWER_READINGS))
     assert readings == "four"
     # Every reading at the indoor unit is taken with the lid off: once it is on, it covers every hole the readings use.
-    assert (
-        f"and at the indoor unit, all with the lid off: the {readings} readings at the first power, without the Pi"
-        in meter["Purpose"]
-    )
+    assert f"At the indoor unit, with the lid off, take the {readings} readings without the Pi" in meter["Purpose"]
     assert meter["Notes"].endswith(f" {guide.LID_LAST}")
     assert (
         "the three continuity checks once the wires are on the Pi, and the readings with the Pi running."
@@ -2082,7 +2112,7 @@ def test_crimp_tools_try_the_kit_first_and_show_where_jsts_own_comes_from(guide:
     # Untested, against JST's advice to crimp only with its own tooling, and the way out if it fails.
     assert kit["Notes"].startswith(
         f"Untested on this contact: its JST-PH die is made for the 2.0 mm-pitch PH contacts, and neither its listing "
-        f"nor this project has shown that it forms the {contact} correctly. JST asks for its own tooling (line 31). "
+        f"nor this project has shown that it forms the {contact} correctly. JST asks for its own tooling (line 32). "
         f"If the practice crimps fail, use the factory-crimped leads (line {fallback['Line']})."
     )
 
@@ -2102,7 +2132,7 @@ def test_crimp_tools_try_the_kit_first_and_show_where_jsts_own_comes_from(guide:
     assert (crimper["Price USD"], crimper["Price basis"], crimper["Purchase record index"]) == ("", "", "")
     assert crimper["Link"] == "https://www.jst.co.uk/productSeries.php?pid=10696"
     assert "JST sells it on enquiry, so no price is given." in crimper["Notes"]
-    assert crimper["Line"] == "31"
+    assert crimper["Line"] == "32"
     assert crimper["Notes"].endswith(
         "JST asks for the tooling it specifies; another crimper is a trial, judged by the same checks."
     )
@@ -2127,15 +2157,15 @@ def test_rows_for_opening_the_unit_setting_the_pi_up_and_the_consumables(guide: 
     install: int = guide.page_number("install")
     # The unit is opened twice: to mark cavity 1 over CN105's printed 1, and to plug the cable in.
     opened: str = f"guide pages {guide.page_number('cable-measure')} and {install}"
-    assert opened == "guide pages 10 and 15"
+    assert opened == "guide pages 10 and 19"
     manual: dict[str, str] = _one_row(rows, "service manual", _item_has("service manual"))
     assert (manual["Section"], manual["Status"], manual[QTY]) == ("Shared by all controllers", "Tool", "1")
     assert manual["Purpose"] == (
-        f"Says how to open the indoor unit and find CN105 on its indoor control board ({opened}), where "
-        "its CN105 pins, if it gives them, are checked against the circuit's pin table (guide page "
-        f"{guide.page_number('circuit')}), and gives the {SPEC_SUPPLY_RANGE} that CN105's +12 V supply may read at the "
-        "first power."
+        f"Says how to open the indoor unit and find CN105 on its indoor control board ({opened}). "
+        f"Compare any published pinout with the circuit's pin table (guide page {guide.page_number('circuit')})."
     )
+    assert f"{SPEC_SUPPLY_RANGE} diagnostic range for the control board" in manual["Notes"]
+    assert "gives no current rating for CN105" in manual["Notes"]
     assert "use the manual for the exact model on the unit's nameplate, suffix included" in manual["Notes"]
     cover: dict[str, str] = _one_row(rows, "unit's screwdriver", _item_has("screwdriver", "indoor unit"))
     assert (cover["Section"], cover["Status"], cover[QTY]) == ("Tools", "Tool", "1")
@@ -2182,7 +2212,7 @@ GUIDE_ASKS: tuple[tuple[str, str, str], ...] = (
     ("cable", "crimp micrometer", "Crimp micrometer with a blade anvil"),
     ("cable", "heat-shrink", "Heat-shrink tubing, 2 to 3 mm before shrinking"),
     ("cable-measure", "dot of paint", CONSUMABLES),
-    # The note that pages 10 and 15 tape over the breaker: paper and masking tape.
+    # The note that pages 10 and 19 tape over the breaker: paper and masking tape.
     ("cable-measure", "paper and masking tape for a note on the breaker", CONSUMABLES),
     ("install", "Tape a note over the breaker", CONSUMABLES),
     # Page 3's list of tools and supplies, which the reader has before starting.
@@ -2212,7 +2242,7 @@ GUIDE_ASKS: tuple[tuple[str, str, str], ...] = (
     ("install", "Open the unit", "Screwdriver for the indoor unit's cover screws"),
     ("commissioning", "removable adhesive strips", "Removable adhesive mounting strips, picture-hanging type"),
     ("commissioning", "Clean the spot", CONSUMABLES),
-    ("install", "such as a cardboard box", CONSUMABLES),
+    ("install", "on a cardboard box at the unit's height", CONSUMABLES),
     (
         "parts",
         "masking tape, paint, a cleaning wipe",
@@ -2304,8 +2334,8 @@ def test_usb_supply_is_a_shared_tool_for_desk_setup_only(guide: ModuleType) -> N
         f"first unplug the cable from the unit as safety rule 1 says and pull the wire off Pi pin {pin}"
         in (supply["Notes"])
     )
-    assert f"never power the Pi from USB while its pin-{pin} wire is connected." in generator.POWER_RULE
-    assert "powered from the indoor unit's CN105 through the buck converter" in generator.POWER_RULE
+    assert f"Never power the Pi from USB while its pin-{pin} wire is connected." in generator.POWER_RULE
+    assert "The indoor unit powers the Pi through F1 and the buck converter" in generator.POWER_RULE
     # The power meter goes between the supply and the bare Pi on the desk, and nowhere else.
     meter: dict[str, str] = _one_row(rows, "USB power meter", _item_has("USB power meter"))
     assert (meter["Section"], meter["Status"]) == ("Shared by all controllers", "Optional")
@@ -2323,6 +2353,9 @@ def test_usb_supply_is_a_shared_tool_for_desk_setup_only(guide: ModuleType) -> N
 # The guide pages that rows of the bill of materials cite, by row item: they must be the pages with these keys.
 GUIDE_PAGE_CITATIONS: dict[str, tuple[str, ...]] = {
     "Pliers, flat or snipe-nose": ("cable",),
+    "F1 inline fuse and insulated holder, DC-rated": ("fuse",),
+    "Current-limited 12 V DC bench supply and insulated leads": ("bench-supply",),
+    "Current recorder for startup and operating peaks": ("bench-load", "fuse-check"),
     "microSD card": ("pi-setup",),
     "Solderable breadboard, mini, 50.8 x 38.1 mm": ("board",),
     "Printed lid": ("commissioning", "commissioning"),

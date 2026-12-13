@@ -167,7 +167,7 @@ def test_install_steps_are_the_specifications_and_pages_have_no_backward_jumps(
     assert generator.INSTALL_STEPS == SPEC_INSTALL_STEPS
     assert generator.install_step("open") == 2 and generator.install_step("wires-on") == 5
     numbers: list[int] = [generator.page_number(key) for _, keys in generator._page1_order() for key in keys]
-    assert numbers == list(range(2, 18))
+    assert numbers == list(range(2, 22))
     page_10: str = " ".join(record_page(generator, 10, tmp_path).text().split())
     # The pinout a service manual is checked against is printed on the page that checks it, with page 2 named.
     assert "If the manual gives its pins, they must read 1 +12 V, 2 GND, 3 +5 V, 4 TX, 5 RX (card 3 on page 2)" in (
@@ -201,9 +201,9 @@ def test_check_keys_follow_the_meter_checks_table(
         monkeypatch: Restores the tables.
 
     """
-    page_15: CanvasRecorder = record_page(generator, 15, tmp_path)
-    text_15: str = " ".join(page_15.text().split())
-    assert "3. Empty holes to rest probes in" in text_15 and "For each of the four readings in Card 2" in text_15
+    page_19: CanvasRecorder = record_page(generator, 19, tmp_path)
+    text_19: str = " ".join(page_19.text().split())
+    assert "3. Empty holes to rest probes in" in text_19 and "For each of the four readings in Card 2" in text_19
     checks: tuple[Any, ...] = generator.METER_CHECKS
     renamed: tuple[Any, ...] = tuple(check._replace(key=f"X{index}") for index, check in enumerate(checks, 1))
     monkeypatch.setattr(generator, "METER_CHECKS", renamed)

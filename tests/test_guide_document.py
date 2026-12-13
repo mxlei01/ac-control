@@ -54,7 +54,7 @@ def test_every_string_but_the_page_frame_lies_inside_a_card(tmp_path: Path) -> N
         frame: dict[str, int] = {
             page.title: 1,
             page.subtitle: 1,
-            f"Page {page.number} of 18": 1,
+            f"Page {page.number} of 22": 1,
             FOOTER_LEFT: 1,
             FOOTER_RIGHT: 1,
         }
@@ -70,6 +70,15 @@ def test_every_string_but_the_page_frame_lies_inside_a_card(tmp_path: Path) -> N
                 continue
             assert any(contains(card, item.box, slack=0.0) for card in cards), (page.key, item.text, item.box)
         assert not any(frame.values()), (page.key, frame)
+        if 3 <= page.number <= 21:
+            step: int = page.number - 2
+            assert page.title.startswith(f"Step {step}: ")
+            expected_gate: str = "Installation complete:" if step == 19 else f"Check before Step {step + 1}:"
+            (gate,) = recorder.find(expected_gate)
+            assert gate.fill == "#0f766e" and gate.font == "Helvetica-Bold"
+            assert any(
+                rect.rounded and rect.fill == "#ecfdf5" and contains(rect.box, gate.box) for rect in recorder.rects
+            )
 
 
 def test_the_recorder_refuses_text_objects_and_reads_the_printed_size(tmp_path: Path) -> None:

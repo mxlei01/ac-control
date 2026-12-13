@@ -1,8 +1,8 @@
-"""Check guide pages 7, 8, 9, 13, 14 and 16 against the build specification.
+"""Check guide pages 7, 8, 9, 13, 14 and 20 against the build specification.
 
 Pages 7, 8 and 9 prepare and solder the board and seven Pi wires; page 13 runs the twelve meter checks before power;
-page 14 assembles the case; and page 16 plugs the seven wires onto the enlarged Pi header, checks the power pins on
-continuity and closes the lid. Every expected value is typed here as a literal, never imported from the generator.
+page 14 assembles the case; and page 20 plugs the seven wires onto the enlarged Pi header, checks the power pins on
+continuity and leaves the lid off. Every expected value is typed here as a literal, never imported from the generator.
 
 """
 
@@ -53,17 +53,17 @@ SPEC_STEPS: tuple[tuple[str, int, int, tuple[str, ...]], ...] = (
 )
 SPEC_SOLDER_ORDER: tuple[str, ...] = tuple(hole for *_, holes in SPEC_STEPS for hole in holes)
 SPEC_WIRES: tuple[tuple[int, str, str, str, str], ...] = (
-    (8, "GPIO14 (TXD)", "A3", "blue", "60 mm"),
-    (10, "GPIO15 (RXD)", "A4", "green", "60 mm"),
-    (1, "3.3 V", "A5", "purple", "60 mm"),
-    (6, "GND", "A10", "black", "70 mm"),
-    (4, "5 V", "A11", "orange", "70 mm"),
-    (11, "GPIO17", "I9", "grey", "90 mm"),
-    (9, "GND", "J16", "brown", "110 mm"),
+    (8, "GPIO14 (TXD)", "A3", "blue", "65 mm"),
+    (10, "GPIO15 (RXD)", "A4", "green", "65 mm"),
+    (1, "3.3 V", "A5", "purple", "75 mm"),
+    (6, "GND", "A10", "black", "85 mm"),
+    (4, "5 V", "A11", "orange", "85 mm"),
+    (11, "GPIO17", "I9", "grey", "100 mm"),
+    (9, "GND", "J16", "brown", "125 mm"),
 )
 SPEC_CORES: tuple[tuple[int, str, str, str, str], ...] = (
-    (2, "GND", "black", "C10", "50 mm"),
-    (1, "+12 V", "red", "C12", "50 mm"),
+    (2, "GND", "black", "C10", "55 mm"),
+    (1, "+12 V", "red", "C12", "55 mm"),
     (3, "+5 V", "yellow", "J5", "105 mm"),
     (4, "TX", "white", "H4", "105 mm"),
     (5, "RX", "blue", "J3", "105 mm"),
@@ -94,7 +94,7 @@ SPEC_CHECKS: dict[str, tuple[str, str, str]] = {
     "K7": (
         "A5 to J5 (or the level converter's HV pin)",
         "No beep",
-        "5 V reaching the Pi's 3.3 V pin (also a level converter fitted end for end)",
+        "5 V on 3.3 V, TX shorted to RX or RX shorted to 3.3 V",
     ),
     "K8": ("red on A3, black on plug contact 5; then red on A4, black on plug contact 4", "0.5 to 0.7 V", "HV row"),
     "K9": (
@@ -338,6 +338,8 @@ def test_page_7_wire_prep_gives_the_link_and_seven_jumpers_with_their_cut_table(
     for phrase in (
         "about 9 mm of insulation",
         "Measure from the open tip of one black female housing, housing included",
+        "If longer than 14 mm, add twice the difference",
+        "14 mm housing and a 3 mm bare end, leaving at least 15 mm of calculated slack",
         "Strip the cut end 3 mm, twist the strands tight and tin it",
         "Never use red, yellow or white for a Pi wire",
         "Check before Step 6:",
@@ -436,7 +438,8 @@ def test_page_9_solders_the_seven_pi_wires_and_tapes_their_female_housings(
     for phrase in (
         "A3, A4, A5, A10, A11, I9 and J16",
         "joints 23 to 29",
-        "Cover all seven female housings with masking tape until Step 14 (page 16).",
+        "Tape all seven female ends. Only the power pair comes off for Step 14 (page 16).",
+        "Component side up: each disc gives the Pi header pin that female end will plug onto in Step 18.",
         "Check before Step 8:",
     ):
         assert phrase in text, phrase
@@ -455,7 +458,7 @@ def test_page_9_solders_the_seven_pi_wires_and_tapes_their_female_housings(
         assert (badge.fill == "#94a3b8") == (number <= 22), number
 
 
-@pytest.mark.parametrize("number", [7, 8, 9, 13, 14, 16])
+@pytest.mark.parametrize("number", [7, 8, 9, 13, 14, 20])
 def test_pages_draw_no_string_over_another_and_keep_text_in_their_cards(
     generator: ModuleType, tmp_path: Path, number: int
 ) -> None:
@@ -485,8 +488,9 @@ def test_pages_draw_no_string_over_another_and_keep_text_in_their_cards(
     ("number", "key", "old", "new"),
     [
         (8, "meter-checks", "page 13", "page 4"),
+        (9, "bench-load", "page 16", "page 2"),
         (13, "solder-wires", "page 9", "page 3"),
-        (14, "wires-on", "page 16", "page 2"),
+        (14, "wires-on", "page 20", "page 2"),
     ],
 )
 def test_cross_references_follow_the_page_table(
@@ -600,7 +604,7 @@ def header_pin(pin: int) -> Point:
 def test_page_14_plan_and_assembly_keep_wires_taped_off_until_first_power(
     generator: ModuleType, tmp_path: Path
 ) -> None:
-    """Page 14 (Step 12) draws the 6 screws, jacket, tie, wires and cores, and stops the wires off the Pi until Step 14.
+    """Page 14 (Step 12) draws the 6 screws, jacket, tie, wires and cores, and keeps the wires off for the buck test.
 
     Args:
         generator: Loaded guide generator.
@@ -626,7 +630,7 @@ def test_page_14_plan_and_assembly_keep_wires_taped_off_until_first_power(
     text: str = joined(card_strings(page, card))
     (title,) = page.find("Leave the wires off the Pi.")
     assert title.fill == generator.NOTE_TONES["stop"][1]
-    assert "until Step 13's first power check (page 15) has passed." in text
+    assert "Keep all seven ends taped through the buck test. Only the power pair goes on for Step 14." in text
     # Specification 2.1, corrected: the LED sits low, so the board step ends with its screws and says nothing of legs.
     assert (
         "Put the board on its posts and rests, parts up: row 1 at the left, column A towards the Pi. Two M2.5 x 6 mm "
@@ -634,9 +638,9 @@ def test_page_14_plan_and_assembly_keep_wires_taped_off_until_first_power(
     )
     assert "legs" not in text and "leaning" not in text
     needs: str = " ".join(joined(card_strings(page, card_titled(page, generator, "2. You need for Step 12"))).split())
-    assert "keep the lid and its four M2.5 x 8 mm screws aside: the lid goes on last (page 17)." in needs
+    assert "keep the lid and its four M2.5 x 8 mm screws aside: the lid goes on last (page 21)." in needs
     full: str = " ".join(page.text().split())
-    assert "tie grips jacket, lid is off, seven wires taped, and K3, K4, K6 and K11 passed again." in full
+    assert "tie grips jacket, lid is off, seven wires taped, and K1, K2, K3, K4, K6, K7 and K11 passed again." in full
     # The final cold read of round 3: the paint goes on the board beside pin 1, never on the pin, whose contact it
     # could insulate; and after bending the cores and driving the screws, the checks of the strips beside +12 V, the
     # Pi's supply and the grounds are made again, before first power.
@@ -647,27 +651,36 @@ def test_page_14_plan_and_assembly_keep_wires_taped_off_until_first_power(
     )
     assert "mark that pin" not in steps
     assert (
-        "6 With the cable still unplugged, do K3, K4, K6 and K11 (page 13) again: bending the cores and driving the "
-        "screws can make a bridge or break a joint. If one fails, fix it and do all twelve again." in steps
+        "6 With the cable still unplugged, do K1, K2, K3, K4, K6, K7 and K11 again. Use the test header. "
+        "Check each core to its hole and every contact pair for shorts. If one fails, fix it and do all twelve again."
+        in steps
     )
-    assert "Paint (for a dot beside Pin 1), M2.5 screwdriver, flush cutters and the multimeter." in needs
+    assert "Paint, M2.5 screwdriver, flush cutters, multimeter and JST B05B-PASK test header." in needs
     # The step names the checks by what they look for; their keys come from the meter checks' table.
-    assert generator.PAGE14_RECHECKS == ("12v-to-5v", "12v-to-en", "pi-supply", "ground")
+    assert generator.PAGE14_RECHECKS == (
+        "cable",
+        "contact-pairs",
+        "12v-to-5v",
+        "12v-to-en",
+        "pi-supply",
+        "logic-isolation",
+        "ground",
+    )
 
 
-def test_page_16_enlarges_the_pi_header_right_beside_the_plugging_and_continuity_steps(
+def test_page_20_enlarges_the_pi_header_right_beside_the_plugging_and_continuity_steps(
     generator: ModuleType, tmp_path: Path
 ) -> None:
-    """Page 16 (Step 14) marks pins 1, 4, 6, 8, 9, 10 and 11, rings 2, 14 and 17, and checks power pins on continuity.
+    """Page 20 (Step 18) marks pins 1, 4, 6, 8, 9, 10 and 11, rings 2, 14 and 17, and checks power pins on continuity.
 
     Args:
         generator: Loaded guide generator.
         tmp_path: Per-test temporary directory.
 
     """
-    page: PathRecorder = record(generator, 16, tmp_path)
+    page: PathRecorder = record(generator, 20, tmp_path)
     card_titled(page, generator, "1. The Pi header, pins 1 to 18 enlarged")
-    detail: Any = generator.PAGE16_HEADER
+    detail: Any = generator.PAGE20_HEADER
     pins: dict[int, tuple[str, str, str]] = {pin: (signal, hole, colour) for pin, signal, hole, colour, _ in SPEC_WIRES}
     rung: tuple[int, ...] = (2, 14, 17)
     for pin in range(1, 19):
@@ -684,16 +697,16 @@ def test_page_16_enlarges_the_pi_header_right_beside_the_plugging_and_continuity
         assert len([c for c in around if not c.filled]) == (1 if pin in rung else 0), pin
     full: str = " ".join(page.text().split())
     for phrase in (
-        "Step 14: Plug the wires onto the Pi and check three pins",
+        "Step 18: Plug the wires onto the Pi and check three pins",
         "Breaker off: push the seven wires onto the enlarged Pi header and check three power pins. The lid stays off.",
         "2. Plug the seven wires on and check the power pins",
         "pin 1 purple, 4 orange, 6 black, 8 blue, 9 brown, 10 green and 11 grey.",
         "A11 to Pi pin 2 (both 5 V), A5 to pin 17 (both 3.3 V) and A10 to pin 14 (ground).",
-        # Specification 2.1: the lid stays off here; Step 15 takes the readings with the Pi running first.
-        "Leave the lid off and the case resting flat on the cardboard box: Step 15 takes two readings with the Pi "
+        # Specification 2.1: the lid stays off here; Step 19 takes the readings with the Pi running first.
+        "Leave the lid off and the case resting flat on the cardboard box: Step 19 takes two readings with the Pi "
         "running before the lid goes on.",
         "The buck's 5 V on any pin other than a 5 V pin (pin 2 or pin 4) destroys the Pi immediately at power-on.",
-        "Check before Step 15: Breaker is still OFF, all seven wires sit on pins 1, 4, 6, 8, 9, 10 and 11, all three "
+        "Check before Step 19: Breaker is still OFF, all seven wires sit on pins 1, 4, 6, 8, 9, 10 and 11, all three "
         "continuity checks on free pins 2, 17 and 14 beeped, and the lid is still off, the case resting flat on the "
         "cardboard box.",
     ):
@@ -736,6 +749,6 @@ def test_page_14_draws_the_wires_taped_beside_the_header_and_not_on_it(generator
         assert edge_row + 1.27 * scale < tape.box[1] and tape.box[3] < board_edge, tape.box
     text: str = " ".join(page.text().split())
     assert (
-        "Wire to the Pi, its female end taped (square), not on the Pi; the ring marks the pin it goes on at page 16."
+        "Wire to the Pi, its female end taped (square), not on the Pi; the ring marks the pin it goes on at page 20."
         in text
     )
