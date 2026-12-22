@@ -23,8 +23,7 @@ sync:
 	uv run --locked --no-dev ac-control-manage migrate --noinput
 	uv run --locked --no-dev ac-control-manage sync_home_config
 
-# The results print within the poll's deadline (10 s for up to eight units); the command itself may run on
-# until a silent or slow agent's call ends.
+# The results print within the poll's deadline (10 s for up to eight units).
 poll: sync
 	uv run --locked --no-dev ac-control-manage poll_units
 

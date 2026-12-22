@@ -1581,6 +1581,107 @@ class AgentConnectionTests(TestCase):
         )
 
 
+class RecordingAgent(BaseHTTPRequestHandler):
+    """Stand-in for an agent that notes the commands it gets and never ends its reply to a poll."""
+
+    commands: list[str] = []
+
+    def do_POST(self) -> None:  # noqa: N802
+        """Note the command and answer that the unit now has the requested power."""
+        command: str = self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8")
+        type(self).commands.append(command)
+        body: bytes = json.dumps(agent_payload(power=json.loads(command)["power"])).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802
+        """Send one byte after another until the client goes."""
+        self.send_response(200)
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            while True:
+                self.wfile.write(b" ")
+                time.sleep(0.05)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Log nothing.
+
+        Args:
+            format: Message format.
+            *args: Message arguments.
+
+        """
+
+
+class GivenUpCallTests(TestCase):
+    """A call given up at its deadline sends nothing afterwards, and its thread ends."""
+
+    def setUp(self) -> None:
+        """Start the agent and store its unit."""
+        self.enterContext(patch.object(RecordingAgent, "commands", []))
+        server: ThreadingHTTPServer = ThreadingHTTPServer(("127.0.0.1", 0), RecordingAgent)
+        thread: threading.Thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.unit: ACUnit = ACUnit.objects.create(slug="den", name="Den", host="den.lan", port=server.server_port)
+
+    def assert_calls_end(self) -> None:
+        """Check that no agent call runs on; the threads get 10 s to notice."""
+        calls: list[threading.Thread] = [t for t in threading.enumerate() if t.name.startswith("agent-call")]
+        for call in calls:
+            call.join(10.0)
+        self.assertEqual([call.name for call in calls if call.is_alive()], [])
+
+    def test_a_command_given_up_before_it_was_sent_is_never_sent(self) -> None:
+        """A name lookup that ends after the deadline does not let the old command through behind a newer one."""
+        looked_up: threading.Event = threading.Event()
+        self.addCleanup(looked_up.set)
+        lookups: list[str] = []
+        real_getaddrinfo: Callable[..., Any] = socket.getaddrinfo
+
+        def getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
+            """Look the unit's name up as loopback; the first lookup waits.
+
+            Args:
+                host: Host name.
+                *args: Port and the like.
+                **kwargs: Family and the like.
+
+            Returns:
+                The addresses.
+
+            """
+            if host != "den.lan":
+                return real_getaddrinfo(host, *args, **kwargs)
+            lookups.append(host)
+            if len(lookups) == 1:
+                looked_up.wait(30.0)
+            return real_getaddrinfo("127.0.0.1", *args, **kwargs)
+
+        self.enterContext(patch("socket.getaddrinfo", getaddrinfo))
+        with patch.object(agent_client, "COMMAND_TIMEOUT_SECONDS", 0.3):
+            agent_client.send_unit_command(self.unit, {"power": "ON"})
+        self.assertIn("no complete reply within the command's 1.6 s deadline", self.unit.last_error)
+        agent_client.send_unit_command(self.unit, {"power": "OFF"})
+        self.assertEqual((self.unit.power, self.unit.last_error), ("OFF", ""))
+        looked_up.set()
+        self.assert_calls_end()
+        self.assertEqual(RecordingAgent.commands, ['{"power": "OFF"}'])
+
+    def test_a_reply_that_never_ends_does_not_keep_its_thread(self) -> None:
+        """The connection is cut at the deadline, so neither a command's exit nor the server's stop waits for the Pi."""
+        self.unit.host = "127.0.0.1"
+        with patch.object(agent_client, "DEFAULT_TIMEOUT_SECONDS", 0.3):
+            agent_client.fetch_unit_state(self.unit, refresh=False)
+        self.assertIn("no complete reply within the poll's 1.6 s deadline", self.unit.last_error)
+        self.assert_calls_end()
+
+
 class UnreportedWideVaneTests(WebUIApiTestBase):
     """A unit that does not report its wide vane: stored as empty text, and a 202 that does not advise a refresh."""
 

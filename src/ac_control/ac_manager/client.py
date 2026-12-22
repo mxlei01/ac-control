@@ -45,7 +45,7 @@ Refresh Status, Sync Home Config and `poll_units` (`fetch_units_state`) and OTA 
 every database read and write stays in the calling thread, in the units' order, and the WebUI handles one
 request at a time (`webui.wsgi`), so SQLite has one writer. Every call, or round of calls, also has a deadline as
 a whole (`_ask_in_time`, `_poll_deadline`), because a socket timeout bounds each connect and read but neither a slow
-name lookup nor a reply that trickles in.
+name lookup nor a reply that trickles in. A call given up then sends nothing any more (`_AgentCall`).
 
 A reply is stored field by field (`update_fields`), so it never writes back the unit's configuration
 (`host`, `enabled`, ...), which a config sync may have changed while the call waited. The result of a poll
@@ -61,6 +61,7 @@ import itertools
 import json
 import logging
 import os
+import socket
 import threading
 import urllib.error
 import urllib.request
@@ -159,6 +160,70 @@ def _connect_timeout(timeout: float) -> float:
     return min(CONNECT_TIMEOUT_SECONDS, timeout)
 
 
+class _AgentCall:
+    """One agent call on a pool thread that can be given up: from then on it sends nothing, and its connection is cut.
+
+    Without that, a command stuck in a slow name lookup would reach the Pi after a newer one, and a Pi that never
+    ends its reply would keep the thread, and with it a command's exit or the server's stop.
+    """
+
+    # The call that the current pool thread is making, for `_AgentConnection`.
+    running: threading.local = threading.local()
+
+    def __init__(self, ask: Callable[[], _PollReply]) -> None:
+        """Wrap a call.
+
+        Args:
+            ask: The call; network only.
+
+        """
+        self._ask: Callable[[], _PollReply] = ask
+        self._lock: threading.Lock = threading.Lock()
+        self._given_up: bool = False
+        self._connection: Optional[socket.socket] = None
+
+    def __call__(self) -> _PollReply:
+        """Make the call.
+
+        Returns:
+            The agent's reply, or the exception that stopped the call.
+
+        """
+        self.running.call = self
+        try:
+            return self._ask()
+        finally:
+            self.running.call = None
+            with self._lock:
+                if self._connection is not None:
+                    self._connection.close()
+                    self._connection = None
+
+    def connected(self, connection: socket.socket) -> None:
+        """Take note of the call's connection before the request goes out on it.
+
+        Args:
+            connection: The connected socket.
+
+        Raises:
+            TimeoutError: If the call has been given up meanwhile.
+
+        """
+        with self._lock:
+            if self._given_up:
+                raise TimeoutError("given up before the request was sent")
+            # A descriptor of its own, so that `give_up` never touches one the thread has closed.
+            self._connection = connection.dup()
+
+    def give_up(self) -> None:
+        """Let the call send nothing any more and end a read that is still waiting; no effect on a finished call."""
+        with self._lock:
+            self._given_up = True
+            if self._connection is not None:
+                with contextlib.suppress(OSError):
+                    self._connection.shutdown(socket.SHUT_RDWR)
+
+
 class _AgentConnection(http.client.HTTPConnection):
     """HTTP connection that gives up connecting early and then waits the call's full timeout for each read."""
 
@@ -171,6 +236,9 @@ class _AgentConnection(http.client.HTTPConnection):
         finally:
             self.timeout = timeout
         self.sock.settimeout(timeout)
+        call: Optional[_AgentCall] = getattr(_AgentCall.running, "call", None)
+        if call is not None:
+            call.connected(self.sock)
 
 
 class _AgentHTTPHandler(urllib.request.HTTPHandler):
@@ -814,15 +882,10 @@ def fetch_units_state(units: Sequence[ACUnit], refresh: bool = True) -> List[ACU
     The HTTP calls run on up to `MAX_PARALLEL_POLLS` pool threads, each with its own timeout, so the
     whole poll takes about as long as the slowest agent, and never longer than its deadline
     (`_poll_deadline`): an agent whose reply is not complete by then is stored as timed out, and its
-    thread is left to finish on its own; a unit whose call had not started is stored as not asked.
+    connection is cut; a unit whose call had not started is stored as not asked.
     The pool threads fetch the JSON, including an HTTP error reply's body, so nothing waits on the
     network afterwards. Every database read and write (storing a reply, a failure, the simulator
     fallback) happens in the calling thread, unit by unit in the order given.
-
-    The deadline bounds when this function returns, not when the process can exit: the pool's threads
-    are not daemon threads, so a process that ends right after a poll (`ac-control-manage poll_units`,
-    or a Gunicorn worker that is restarting) waits for any call still running, up to about one more
-    socket timeout for a silent agent and longer for one that trickles its reply.
 
     Args:
         units: Units to poll, in the order their results are stored and returned.
@@ -854,16 +917,19 @@ def _ask_at_once(calls: Sequence[Callable[[], _PollReply]], deadline: float) -> 
         One reply per call, in the order given (`_finished_reply`).
 
     """
+    agent_calls: List[_AgentCall] = [_AgentCall(call) for call in calls]
     pool: ThreadPoolExecutor = ThreadPoolExecutor(
         max_workers=min(MAX_PARALLEL_POLLS, len(calls)), thread_name_prefix="agent-call"
     )
     try:
-        futures: List[Future[_PollReply]] = [pool.submit(call) for call in calls]
+        futures: List[Future[_PollReply]] = [pool.submit(call) for call in agent_calls]
         wait(futures, timeout=deadline)
-    finally:
         # Never wait here for a call that is still running, and drop the calls that have not started.
         pool.shutdown(wait=False, cancel_futures=True)
-    return [_finished_reply(future, deadline) for future in futures]
+        return [_finished_reply(future, deadline) for future in futures]
+    finally:
+        for call in agent_calls:
+            call.give_up()
 
 
 def _ask_in_time(call: Callable[[], _PollReply], timeout: float) -> _PollReply:
