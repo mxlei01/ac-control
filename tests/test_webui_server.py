@@ -83,7 +83,7 @@ def test_a_connection_that_sends_nothing_does_not_hold_up_other_requests(options
             stderr=output,
         )
     try:
-        give_up: float = time.monotonic() + 80.0
+        give_up: float = time.monotonic() + 60.0
         while True:
             try:
                 assert [unit["slug"] for unit in get_overview(port, 5.0)["units"]] == ["den"]

@@ -7,6 +7,8 @@ import json
 import os
 import re
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -30,7 +32,6 @@ from ac_control.ac_manager import client as agent_client
 from ac_control.ac_manager.config_loader import sync_from_home_config
 from ac_control.ac_manager.models import ACUnit, CommandLog
 from ac_control.rpi_agent.server import AgentRuntime
-from ac_control.smoke_check import run_smoke_check
 
 EXAMPLE_HOME: Path = Path(__file__).resolve().parents[1] / "examples" / "ac-control-home"
 OTHER_ORIGIN: str = "https://other-origin.example"
@@ -1445,7 +1446,7 @@ class AgentConnectionTests(TestCase):
     """How the WebUI opens its connections to the Pis, and the smoke check its own to the WebUI."""
 
     def setUp(self) -> None:
-        """Serve on loopback, point the proxy variables at a port where nothing listens and drop urllib's opener."""
+        """Serve on loopback."""
         server: ThreadingHTTPServer = ThreadingHTTPServer(("127.0.0.1", 0), SlowServer)
         thread: threading.Thread = threading.Thread(
             target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
@@ -1454,17 +1455,39 @@ class AgentConnectionTests(TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.url: str = f"http://127.0.0.1:{server.server_port}"
-        proxy: Dict[str, str] = dict.fromkeys(
-            ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"), "http://127.0.0.1:9"
-        )
-        self.enterContext(patch.dict(os.environ, {**proxy, "no_proxy": "", "NO_PROXY": ""}))
-        # urllib keeps the opener of its first `urlopen`, with the proxies of that moment.
-        self.enterContext(patch("urllib.request._opener", None))
 
     def test_proxy_variables_are_ignored(self) -> None:
-        """Calls to an agent and the smoke check go straight to their host."""
-        self.assertEqual(REAL_HTTP_JSON("GET", f"{self.url}/api/state")["units"], [])
-        run_smoke_check(self.url)
+        """Calls to an agent and the smoke check go straight to their host in a process started with a proxy set.
+
+        Nothing listens at the proxy's address, so a call that used it would fail.
+        """
+        code: str = (
+            "import sys, django; django.setup(); "
+            "from ac_control.ac_manager.client import _http_json; "
+            "from ac_control.smoke_check import run_smoke_check; "
+            "print(_http_json('GET', sys.argv[1] + '/api/state')['title']); run_smoke_check(sys.argv[1])"
+        )
+        result: subprocess.CompletedProcess[str] = subprocess.run(
+            [sys.executable, "-c", code, self.url],
+            env={
+                "PATH": os.defpath,
+                "PYTHONPATH": str(Path(agent_client.__file__).resolve().parents[2]),
+                "DJANGO_SETTINGS_MODULE": "ac_control.webui.settings",
+                "http_proxy": "http://127.0.0.1:9",
+                "HTTP_PROXY": "http://127.0.0.1:9",
+                "all_proxy": "http://127.0.0.1:9",
+            },
+            cwd=self.enterContext(tempfile.TemporaryDirectory()),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["Mitsubishi CN105", f"Smoke check passed for {self.url} (0 units configured)"],
+        )
 
     def test_connecting_has_its_own_shorter_limit_and_reads_keep_the_full_one(self) -> None:
         """A connection is given 4 s, or the call's own timeout when shorter; each read has the call's timeout."""
