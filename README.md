@@ -52,7 +52,7 @@ Open <http://127.0.0.1:8000> and press **Refresh Status**: both cards show **Sim
 
 ## Building a controller
 
-**[Download the interactive build guide](https://github.com/mxlei01/ac-control/raw/refs/heads/master/docs/hardware/ac-control-soldering-and-setup-guide.html)** or open the [local HTML file](docs/hardware/ac-control-soldering-and-setup-guide.html) in a browser. It works offline. Rotate the board, switch to the mirrored underside to check solder joints, and select any panel to enlarge it. Use **Check log** to start a record for each controller and export the readings. Use **PDF** for the printable guide and print the two size checks at 100%.
+**[Interactive build guide](https://github.com/mxlei01/ac-control/blob/master/docs/hardware/ac-control-soldering-and-setup-guide.html)**: press **Download raw file** on that page and open the saved file in a browser. It works offline. Rotate the board, switch to the mirrored underside to check solder joints, and select any panel to enlarge it. Use **Check log** to start a record for each controller and export the readings. Use **PDF** for the printable guide and print the two size checks at 100%.
 
 > [!IMPORTANT]
 > **F1 rating unverified.** Before connecting to CN105, measure the controller on a current-limited bench supply and verify that F1 can clear a downstream fault before it damages the cable or indoor board. The accessory wattage alone cannot determine the fuse rating. If the source or protection data are missing, stop before installation. [Fuse selection and checks](docs/hardware/cn105-wiring.md#protecting-the-indoor-board)

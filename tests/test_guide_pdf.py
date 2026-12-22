@@ -447,7 +447,7 @@ def test_committed_guide_pdf_matches_a_build_through_another_zlib_level(
     fresh: bytes = load_generator().generate_pdf(tmp_path / "guide.pdf").read_bytes()
     assert fresh != committed
     assert same_pdf(fresh, committed) is True
-    assert len(decoded_pdf(committed).objects) == 185
+    assert len(decoded_pdf(committed).objects) == 188
 
 
 # A one-page PDF laid out as ReportLab writes one: its objects one after the other, the page's content through the
@@ -1449,7 +1449,7 @@ def test_solder_steps_and_joints_follow_the_specification_order() -> None:
 
 
 def test_meter_checks_are_the_specifications_k1_to_k12() -> None:
-    """K1 to K12 in order (specification section 4), each naming its holes and plug contacts; five worked out.
+    """K1 to K12 in order (specification section 4), each naming its holes and plug contacts; six worked out.
 
     K4 is the check that keeps 12 V off the buck's En, and K9 runs from the plug to the wire ends, so that it does
     not depend on counting holes.
@@ -1501,14 +1501,22 @@ def test_meter_checks_are_the_specifications_k1_to_k12() -> None:
         "12 V or the unit's 5 V wired straight to any wire that goes to the Pi, wherever the mistake is; this check "
         "does not depend on counting holes"
     )
-    assert checks["K10"].check == "Resistance J9 to J15" and "1 kOhm" in checks["K10"].expect
+    # R1, then the level converter's pull-up from LV1 to LV through both joints: on the module's own pins the reading
+    # would bypass them. Red on LV1: the other way round the transistor may conduct and lower it.
+    assert checks["K10"].check == (
+        "Resistance J9 to J15; then red in hole B3, black in hole B5 (the holes, not the module's pins)"
+    )
+    assert checks["K10"].expect == "about 1 kOhm; then about 10 kOhm, the module's own pull-up"
+    assert checks["K10"].catches == (
+        "a wrong resistor; if B3 to B5 is open, an open LV or LV1 joint: the unit never answers"
+    )
     # The buck's own top joint, not hole E10, which is on the ground strip wherever the buck sits.
     assert checks["K11"].check == (
         "Continuity: C10 to A10, to the buck's GND joint on top and to D6 and F6 (the level converter's GND pins)"
     )
     assert checks["K11"].catches == "an open ground, a missing link, or the buck one row off"
     assert checks["K12"].check.endswith("pin 1 A5, 4 A11, 6 A10, 8 A3, 9 J16, 10 A4, 11 I9")
-    assert {key for key, check in checks.items() if check.worked_out} == {"K2", "K4", "K5", "K6", "K8"}
+    assert {key for key, check in checks.items() if check.worked_out} == {"K2", "K4", "K5", "K6", "K8", "K10"}
     assert all(check.expect and check.catches for check in checks.values())
     # The pages look the checks up by name, never by key.
     assert generator.meter_check("12v-to-en").key == "K4" and generator.meter_check("resistor").key == "K10"

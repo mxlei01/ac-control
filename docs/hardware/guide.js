@@ -7,7 +7,7 @@ function buildTasks(model) {
   const add = (n, ...rows) => tasks[n].checks.push(...rows.map(text => [text]));
   const fields = (n, ...rows) => tasks[n].fields.push(...rows);
   fields(4,"Pi hostname","USB peak (mA)");
-  fields(5,"50 mm scale bar (mm)","Worst hole error (mm)");
+  fields(5,["50 mm scale bar (mm)",49.7,50.3],["Worst hole error (mm)",0,0.3]);
   add(6,"Pi and interface board sit flat. All ten tapped holes are clear of plastic.");
   add(7,"No loose strand or cut in the insulation. The female housings fit without tension.");
   tasks[8].checks = model.solder.slice(0,5).map(s => [s.title,s.text]);
@@ -15,7 +15,7 @@ function buildTasks(model) {
   for (const w of model.board.wires) {
     add(9,w.hole+" · "+w.colour+" · "+w.cut_length+" mm · for Pi pin "+w.pin+" ("+w.signal+")");
   }
-  fields(10,"Measured run (mm)","Cable cut (mm)");
+  fields(10,"Measured run (mm)","Cable cut (mm)","Space for the F1 holder and joints, L × W × D (mm)");
   add(11,"Practice contact passed the pull test. Each seated contact stays put under a gentle tug.");
   for (const c of [...model.board.cores].sort((a,b) => a.pin-b.pin)) {
     add(12,"Cavity "+c.pin+" · "+c.colour+" · "+c.signal+" · "+c.hole+" · "+c.free_length+" mm free");
@@ -26,7 +26,7 @@ function buildTasks(model) {
     "Repeated K1, K2, K3, K4, K6, K7 and K11 after mounting and clamping the jacket.");
   add(15,"Supply output is isolated. No unintended connection to chassis or earth through the leads or recorder.",
     "Supply off while wiring. Pin 1 positive, pin 2 return. Pins 3–5 insulated individually. No Pi or USB.");
-  fields(15,"Supply (V)","Unloaded limit (mA)","Settled current (mA)",["Buck output (V)",4.9,5.25]);
+  fields(15,["Supply (V)",11.8,12.2],"Unloaded limit (mA)","Settled current (mA)",["Buck output (V)",4.9,5.25]);
   for (const n of [16,18]) {
     add(n,"Power off. Only Pi pins 6 and 4 wired. A10 to pin 14 and A11 to pin 2 both conduct.",
       "Saved cold-start and Wi-Fi traces. No current clipping, voltage dips, heating or resets.");
@@ -59,9 +59,21 @@ function signoffBlock(tasks, n, book) {
   const row = book[n] || {};
   if (n >= 14 && n <= 21 && !book[n-1]?.done) return "Complete the checks for Step "+(n-3)+" first.";
   if (task.checks.some((_,i) => !row["c"+i])) return "Verify every check above before signing off.";
-  if (task.fields.some((f,i) => !acceptable(f,row["f"+i]))) return "Enter all voltage readings within the stated ranges. Stop and investigate an out-of-range reading.";
+  if (task.fields.some((f,i) => !acceptable(f,row["f"+i]))) return "Enter every reading that has a stated range, within that range. Stop and investigate a reading outside it.";
   if (n >= 15 && n <= 18 && task.fields.some((_,i) => !row["f"+i]?.trim())) return "Record the measurements and evidence before signing off.";
   return "";
+}
+
+// Read a stored log. Clear, in page order, each sign-off whose own rules no longer hold.
+function readLog(tasks, text) {
+  const log = text ? JSON.parse(text) : null;
+  if (!Array.isArray(log?.units) || !log.units.length || !log.units.every(u => u?.book)) return null;
+  for (const {book} of log.units) {
+    for (const n of Object.keys(tasks).map(Number)) {
+      if (book[n]?.done && signoffBlock(tasks,n,book)) book[n].done=false;
+    }
+  }
+  return log;
 }
 
 function startGuide() {
@@ -112,18 +124,39 @@ function startGuide() {
   const fresh = () => ({name:"",book:{}});
   let data = {active:0,units:[fresh()]};
   let persistent = true;
+  // The stored text this tab last read or wrote.
+  let stored = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    if (saved?.units?.[saved.active]?.book && Array.isArray(saved.units)) data = saved;
+    stored = localStorage.getItem(key);
+    const saved = readLog(tasks,stored);
+    if (saved?.units[saved.active]) data = saved;
   } catch { persistent = false; }
   const unit = () => data.units[data.active];
   const book = () => unit().book;
   const unitName = (u,i) => u.name.trim() || "Controller "+(i+1);
   function save() {
-    try { localStorage.setItem(key, JSON.stringify(data)); } catch { persistent = false; }
+    const text = JSON.stringify(data);
+    try { localStorage.setItem(key, text); stored = text; } catch { persistent = false; }
+    storageNote();
+  }
+  function storageNote() {
     $("storage").textContent = persistent
       ? "Saved in this browser only. Export the check log before moving or replacing this file."
       : "Local storage unavailable. Export the check log before closing this tab.";
+  }
+  // Take over what another tab wrote. This tab keeps its own controller. Writing here would make two tabs
+  // answer each other without end.
+  function sync() {
+    try {
+      const text = localStorage.getItem(key);
+      if (!text || text === stored) return;
+      const saved = readLog(tasks,text);
+      if (!saved?.units[data.active]) return;
+      stored = text;
+      data.units = saved.units;
+    } catch { return; }
+    record();
+    if ($("drawer").open && $("drawer-title").textContent === "Check log") openLog();
   }
   let page = 1;
   function updateCaution(n) {
@@ -145,7 +178,7 @@ function startGuide() {
     const gate=node("input"), reason=node("p",undefined,"hint");
     gate.type="checkbox";
     gate.checked=Boolean(row.done);
-    function refresh() {
+    function refresh(edited=true) {
       const block = signoffBlock(tasks,n,book());
       gate.disabled = Boolean(block);
       reason.textContent=block;
@@ -156,7 +189,7 @@ function startGuide() {
       }
       progress();
       updateCaution(n);
-      save();
+      if (edited) save(); else storageNote();
     }
     if (n===1) {
       for (const rule of model.safety) area.append(node("p",rule,"item"));
@@ -208,10 +241,10 @@ function startGuide() {
     if(byNumber(n).gate) {
       const main=node("label",undefined,"check gate");
       main.append(gate,node("strong",byNumber(n).gate));
-      gate.onchange=refresh;
+      gate.onchange=()=>refresh();
       area.append(main,reason);
     }
-    refresh();
+    refresh(false);
   }
   function report() {
     const out=[unitName(unit(),data.active),"ac-control / CN105",new Date().toISOString()];
@@ -241,7 +274,7 @@ function startGuide() {
     select.setAttribute("aria-label","Select controller");
     data.units.forEach((u,i)=>select.add(new Option(unitName(u,i),i)));
     select.value=data.active;
-    const choose=i=>{ data.active=i;record();openLog(); };
+    const choose=i=>{ data.active=i;save();record();openLog(); };
     select.onchange=()=>choose(Number(select.value));
     sw.append(select,button("+ New controller",()=>choose(data.units.push(fresh())-1)),button("Export .txt",report));
     const name=node("input"),label=node("label","Controller name");
@@ -283,13 +316,16 @@ function startGuide() {
     search.oninput=filter;area.append(search,list);filter();search.focus();
   }
   let enlarged=false;
+  const phone=()=>window.innerWidth<620;
   function drawSheet(panel=-1) {
     $("panels").value=panel;
     const svg=$("page-"+page).content.firstElementChild.cloneNode(true);
     const box=byNumber(page).panels[panel]?.[1];
     const [x,y,w,h]=box||[0,0,612,792];
     if(box) svg.setAttribute("viewBox",[x-1,y-1,w+2,h+2].join(" "));
-    svg.style.width=enlarged ? Math.round(w*2.5)+"px" : "min(100%, "+Math.round(w*2.1)+"px)";
+    const whole="min(100%, "+Math.round(w*2.1)+"px)";
+    // On a phone a full-width panel stays readable and scrolls sideways.
+    svg.style.width=enlarged ? Math.round(w*2.5)+"px" : box&&phone() ? "max("+whole+", "+Math.round(w*1.45)+"px)" : whole;
     $("art").replaceChildren(svg);
     $("art").scrollTop=0; $("art").scrollLeft=0;
     $("prior").disabled=panel<0;
@@ -351,10 +387,12 @@ function startGuide() {
   $("steps").onchange=()=>go(Number($("steps").value));
   $("parts").onclick=parts;$("log").onclick=openLog;$("close").onclick=()=>$("drawer").close();
   $("prev").onclick=()=>go(page-1);$("next").onclick=()=>page===22?openLog():go(page+1);
-  $("read").onclick=()=>read(window.innerWidth<620?0:-1);
+  $("read").onclick=()=>read(phone()?0:-1);
   $("to-record").onclick=()=>$("record").scrollIntoView();
   const fromHash=()=>go(pages.find(p=>p.key===location.hash.slice(1))?.number||1);
   window.addEventListener("hashchange",fromHash);
+  window.addEventListener("storage",sync);
+  document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") sync(); });
   fromHash();
 }
 if(typeof document !== "undefined") startGuide();

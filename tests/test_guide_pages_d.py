@@ -173,7 +173,7 @@ def test_page_10_measures_the_run_and_marks_cavity_1_with_breaker_off_without_ju
         # The hazards inside the unit, before it is opened.
         "stay clear of the mains terminal block (208/230 V AC) and indoor power board (about 300 V DC)",
         # Nobody has yet seen what the target unit's board prints beside CN105, and a reversed plug passes every meter
-        # check: without a printed 1 the builder stops. Step 5 measures with a tape inside the open unit, so step 3
+        # check: without a printed 1 the builder stops. Step 6 measures with a tape inside the open unit, so step 3
         # names it (the final safety review of round 3).
         "Find the red five-pin CN105 connector and the 1 and 5 printed beside it; if no 1 is printed there, stop. If "
         "the manual gives its pins, they must read 1 +12 V, 2 GND, 3 +5 V, 4 TX, 5 RX (card 3 on page 2); if they "
@@ -181,6 +181,9 @@ def test_page_10_measures_the_run_and_marks_cavity_1_with_breaker_off_without_ju
         "block and the power board.",
         "Find cavity 1 before you seat any contact",
         "Mark that end with a dot of paint",
+        # The open unit is the only place to see the room for the F1 holder, which page 17 fits with the unit closed.
+        "Find a place near CN105 for the F1 holder and its two joints (page 17), clear of mains wiring, moving parts "
+        "and moisture with the panel closed. Write down its length ______, width ______ and depth ______ mm.",
         "the dot, not any number moulded on the housing, decides where the red core goes.",
         # The slot faces down, so the cable comes up into it from below; the 150 mm is for its ends inside the case.
         "Measure the cable's way from CN105 out through an existing gap in the casing (never cut it) to where the "
@@ -215,7 +218,7 @@ def test_page_10_measures_the_run_and_marks_cavity_1_with_breaker_off_without_ju
         for item in sorted(page.strings, key=lambda item: -item.anchor[1])
         if item.text in ("OFF", "ON", "ON, THEN OFF") and item.fill == "#ffffff"
     ]
-    assert states == ["ON", "OFF", "OFF", "OFF", "OFF", "ON"]
+    assert states == ["ON", "OFF", "OFF", "OFF", "OFF", "OFF", "ON"]
     assert "breaker is back on" in text
 
 
@@ -612,6 +615,7 @@ SAFETY_SENTENCES: tuple[tuple[int, str], ...] = (
     ),
     (19, "If the service manual gives CN105's pins, they must read 1 +12 V, 2 GND, 3 +5 V, 4 TX, 5 RX"),
     (19, "if the blue core is there, unplug and stop"),
+    (19, "Put the F1 holder in the place you chose on page 10. Route the cable out"),
     (
         19,
         "Rest the case beside it, next to its chosen spot, on a cardboard box at the unit's height.",

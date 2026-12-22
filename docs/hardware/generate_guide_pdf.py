@@ -2019,6 +2019,8 @@ def _meter_checks(layout: BoardLayout) -> tuple[MeterCheck, ...]:
     )
     wire_holes: str = ", ".join(f"{wire.pin} {wire.hole}" for wire in sorted(layout.pi_wires, key=lambda w: w.pin))
     llc_gnd: list[str] = [hole_of("LLC.GND_LV", layout), hole_of("LLC.GND_HV", layout)]
+    llc_lv1: str = f"B{split_hole(hole_of('LLC.LV1', layout))[1]}"
+    llc_lv: str = f"B{split_hole(hole_of('LLC.LV', layout))[1]}"
     wires: str = number_word(len(layout.pi_wires))
     # (name, check, expect, catches, worked out): the order is the specification's, and it gives the keys.
     checks: tuple[tuple[str, str, str, str, bool], ...] = (
@@ -2095,10 +2097,12 @@ def _meter_checks(layout: BoardLayout) -> tuple[MeterCheck, ...]:
         ),
         (
             "resistor",
-            f"Resistance {layout.resistor[0]} to {layout.resistor[1]}",
-            f"about {RESISTOR_PART.value}",
-            "a wrong resistor",
-            False,
+            # Red on LV1: the other way round the channel's transistor may conduct and lower the reading.
+            f"Resistance {layout.resistor[0]} to {layout.resistor[1]}; then red in hole {llc_lv1}, black in hole "
+            f"{llc_lv} (the holes, not the module's pins)",
+            f"about {RESISTOR_PART.value}; then about 10 kOhm, the module's own pull-up",
+            f"a wrong resistor; if {llc_lv1} to {llc_lv} is open, an open LV or LV1 joint: the unit never answers",
+            True,
         ),
         (
             "ground",
@@ -2585,7 +2589,7 @@ def tools() -> tuple[str, ...]:
 
     """
     return (
-        "Soldering iron, stand, rosin-core solder, desoldering braid and eye protection",
+        "Soldering iron, stand, rosin-core solder, desoldering braid, eye protection and fume extraction",
         f"flush cutters, pliers, a {CABLE.awg} AWG wire stripper and a knife for the jacket",
         f"a crimp tool, the {FIRST_CRIMPER} or {JST_CRIMP_TOOL} ({page_ref('cable')})",
         "a multimeter with continuity, resistance, DC volts and diode test",
@@ -7057,7 +7061,7 @@ def _page3_tools_card(c: canvas.Canvas, bottom: float) -> None:
         c,
         MARGIN + 8,
         content_top - 10,
-        PAGE3_HEADER_W - 16,
+        PAGE3_HEADER_W - 12,
         "; ".join(always) + ". " + only_if + ".",
         leading=9.4,
         bottom=bottom + 3,
@@ -9278,6 +9282,12 @@ def _draw_page_10(c: canvas.Canvas) -> None:
         ),
         (
             _OFF,
+            f"Find a place near CN105 for the {FUSE_NAME} holder and its two joints ({page_ref('fuse')}), clear of "
+            "mains wiring, moving parts and moisture with the panel closed. Write down its length ______, width "
+            "______ and depth ______ mm.",
+        ),
+        (
+            _OFF,
             "Measure the cable's way from CN105 out through an existing gap in the casing (never cut it) to where "
             "the case's cable slot will be, coming up into the slot from below, as it faces down (Card 2). If that "
             "way needs a tight bend, choose the place again. Close the unit before the breaker goes back on. Cut the "
@@ -9913,12 +9923,17 @@ def _page9_holes(text: str) -> list[str]:
 def _page9_test_holes() -> list[str]:
     """List every hole the meter checks name, in the order the checks name them.
 
+    The resistance check is left out: it tests two of the level converter's joints, so a probe on the module's pin
+    would bypass the joint.
+
     Returns:
         Hole names.
 
     """
     found: list[str] = []
     for check in METER_CHECKS:
+        if check.name == "resistor":
+            continue
         found += [hole for hole in _page9_holes(check.check) if hole not in found]
     return found
 
@@ -11097,10 +11112,10 @@ def _draw_page_17(c: canvas.Canvas) -> None:
         (
             f"Keep CN105, USB and bench supply disconnected and all Pi wires taped. Through the unpowered "
             f"{CABLE.test_header} trace pin {red.pin} to {red.hole}. Mark the red core and remove the header.",
-            f"Dry-fit the empty holder as close to pin {red.pin} as practical. Keep enough slack to release "
-            "the latch. Check there is a place clear of mains wiring, moving parts and moisture. With "
-            "factory-crimped 22 AWG pigtails, fit it on the red "
-            f"{CABLE.awg} AWG side of the splice. Stop if the panel would pinch the holder or leads.",
+            f"Check the empty holder and its two joints against the space you wrote down on "
+            f"{page_ref('cable-measure')}. Stop before you cut if they do not fit. Plan the cut as close to pin "
+            f"{red.pin} as practical, with enough slack to release the latch. With factory-crimped 22 AWG pigtails, "
+            f"fit the holder on the red {CABLE.awg} AWG side of the splice.",
             "Expose only the jacket length needed for the joints. Do not nick the other cores. Cut the marked "
             "core only. Strip each end to the termination maker's length. Join the short "
             "plug end to one holder lead and the cable end to the other using the specified method and tooling.",
@@ -11364,7 +11379,8 @@ def _draw_page_19(c: canvas.Canvas) -> None:
             f"Plug the cable into CN105: the plug is keyed and latches. The {red} core must enter on the side of the "
             f"1 (the painted end of the housing, {page_ref('cable-measure')}); if the {blue} core is there, unplug "
             "and stop (card 2; with factory-crimped leads, follow the pigtail on the side of the 1 to its splice: it "
-            f"must join the {red} core). Route the cable out through an existing gap in the casing, so that the "
+            f"must join the {red} core). Put the {FUSE_NAME} holder in the place you chose on "
+            f"{page_ref('cable-measure')}. Route the cable out through an existing gap in the casing, so that the "
             "panel closes without pinching it, clear of the fan, the vanes and the coil, and away from the terminal "
             "block and the power cord (do not bundle it with them). Close the unit. "
             "Rest the case beside it, next to its chosen spot, on a cardboard box at the unit's height.",

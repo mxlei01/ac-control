@@ -663,6 +663,14 @@ DOCUMENT_SAFETY_SENTENCES: tuple[tuple[Path, str], ...] = (
         "switch it back ON. The lid goes on last:",
     ),
     (WIRING, "(do not bundle it with them). Close the unit. Rest the case beside it, next to its chosen spot"),
+    # The room for the F1 holder is measured in the open unit, checked before the cut and used at the installation.
+    (
+        WIRING,
+        "find a place near CN105 for the F1 holder and its two joints, clear of mains wiring, moving parts and "
+        "moisture with the panel closed, and write down its length, width and depth, close the unit",
+    ),
+    (WIRING, "against the space noted in Step 8 and stop before the cut if they do not fit."),
+    (WIRING, "Put the F1 holder in the place chosen in Step 8. Route the cable out"),
     (
         WIRING,
         "against the JST housing drawing and against the indoor board's markings (the 1 and 5 printed beside CN105; if "

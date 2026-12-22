@@ -83,6 +83,10 @@ def test_fuse_requires_source_data_and_a_verified_part(tmp_path: Path) -> None:
     assert "The short lead before it, the yellow 5 V wire and both signal wires are unprotected" in text
     assert "as close to pin 1 as practical" in text
     assert "on the red 26 AWG side of the splice" in text
+    fits: str = (
+        "Check the empty holder and its two joints against the space you wrote down on page 10. Stop before you cut"
+    )
+    assert text.index(fits) < text.index("Cut the marked core only")
     assert "Keep the fuse out for the open-circuit check" in text
 
 
