@@ -63,7 +63,7 @@ function newPen() {
   return new Proxy(own, {get: (t, name) => name in t ? t[name] : () => {}});
 }
 
-function open() {
+function open(width = 1300) {
   const ids = {}, heard = {};
   const $ = id => ids[id] ||= new El(id);
   $("manual").textContent = MODEL;
@@ -76,7 +76,7 @@ function open() {
     document: {getElementById: $, createElement: tag => new El(tag),
       querySelectorAll: selector => selector === "[data-view]" ? views : [],
       addEventListener: listen, visibilityState: "visible"},
-    window: {innerWidth: 1300, addEventListener: listen, scrollTo() {}},
+    window: {innerWidth: width, addEventListener: listen, scrollTo() {}},
     location: {hash: ""},
     history: {replaceState() {}},
     localStorage: {

@@ -6,6 +6,7 @@ import base64
 import json
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from typing import Any
 
 
@@ -88,6 +89,7 @@ BENCH_FIELDS: dict[int, list[Any]] = {
         "First day observations",
     ],
 }
+REPOSITORY: Path = Path(__file__).resolve().parent.parent
 # The holes of joints 1 to 34, in their order.
 JOINTS: list[str] = (
     "B6 B10 J9 J15 E10 E11 E12 E13 D3 D4 D5 D6 D7 D8 F3 F4 F5 F6 F7 F8 H15 H16 A3 A4 A5 A10 A11 I9 J16 C10 C12 J5 H4 J3"
@@ -316,6 +318,35 @@ a.newController();
 assert.equal(JSON.parse(shared.text).units.length, 3);
 assert.equal(JSON.parse(shared.text).units[1].book[4].f0, "ac-den");
 """)
+
+
+def test_phone_panels_are_wide_enough_to_read() -> None:
+    """A full-width panel is about two 390 px screens wide on a phone. The desktop fits it to the column."""
+    run_page("""
+const width = (tab, panel) => {
+  tab.go(13);
+  tab.$("panels").value = panel;
+  tab.$("panels").onchange();
+  return tab.$("art").children[0].style.width;
+};
+const phone = open(390), desktop = open();
+assert.equal(width(phone, 1), "max(min(100%, 1151px), 795px)");
+assert.equal(width(phone, -1), "min(100%, 1285px)");
+assert.equal(width(desktop, 1), "min(100%, 1151px)");
+phone.$("read").onclick();
+assert.equal(phone.$("art").children[0].style.width, "max(min(100%, 1151px), 795px)");
+""")
+
+
+def test_documents_link_the_guides_page_and_say_how_to_open_it() -> None:
+    """GitHub shows the file's source as text, so the reader has to download it from that page."""
+    url: str = (
+        "https://github.com/mxlei01/ac-control/blob/master/docs/hardware/ac-control-soldering-and-setup-guide.html"
+    )
+    for name in ("README.md", "docs/README.md"):
+        text: str = (REPOSITORY / name).read_text(encoding="utf-8")
+        assert text.count("ac-control-soldering-and-setup-guide.html)") == text.count(f"]({url})") == 1, name
+        assert "ress **Download raw file** on that page and open the saved file in a" in text, name
 
 
 def test_board_explorer_mirrors_the_underside_and_rings_the_probe_holes() -> None:

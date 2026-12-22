@@ -431,7 +431,7 @@ def test_committed_guide_pdf_matches_a_build_through_another_zlib_level(
     """A build through zlib level 1 has other bytes than the committed PDF, and holds the same document.
 
     With the zlib the tests usually run with, a fresh build equals the committed PDF byte for byte, and `same_pdf`
-    never has to decode it. This build makes it decode the real file: all of its 185 objects.
+    never has to decode it. This build makes it decode the real file: all of its 188 objects.
 
     Args:
         tmp_path: Per-test temporary directory.

@@ -669,6 +669,7 @@ DOCUMENT_SAFETY_SENTENCES: tuple[tuple[Path, str], ...] = (
         "find a place near CN105 for the F1 holder and its two joints, clear of mains wiring, moving parts and "
         "moisture with the panel closed, and write down its length, width and depth, close the unit",
     ),
+    (WIRING, "The interface board carries an Adafruit MPM3610 buck converter"),
     (WIRING, "against the space noted in Step 8 and stop before the cut if they do not fit."),
     (WIRING, "Put the F1 holder in the place chosen in Step 8. Route the cable out"),
     (
