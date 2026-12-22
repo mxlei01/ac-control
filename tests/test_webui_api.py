@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -18,7 +19,7 @@ from email.message import Message
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Generator
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
 
@@ -963,6 +964,36 @@ class ParallelPollTests(WebUIApiTestBase):
         self.assertIn("no complete reply within the poll's 1.3 s deadline", cards[stuck.slug]["last_error"])
         self.assertEqual(set(self.query_threads), {self.main_thread})
 
+    def test_a_command_a_toggle_and_a_push_end_at_their_own_deadline(self) -> None:
+        """One call to an agent that never finishes its reply ends after connect time, read time and 1 s more."""
+        unit: ACUnit = self.units[0]
+        release: threading.Event = threading.Event()
+        self.addCleanup(release.set)
+        os.environ["AC_FALLBACK_SIMULATOR"] = "0"
+        self.enterContext(patch.object(agent_client, "COMMAND_TIMEOUT_SECONDS", 0.3))
+        self.enterContext(patch.object(agent_client, "OTA_TIMEOUT_SECONDS", 0.3))
+        self.enterContext(
+            patch.object(agent_client, "_http_json", side_effect=lambda *args, **kwargs: release.wait(20.0))
+        )
+        for path, action, name in (
+            ("update", "Command", "command"),
+            ("toggle", "Toggle", "toggle"),
+            ("ota-update", "OTA update", "OTA update"),
+        ):
+            with self.subTest(path=path):
+                started: float = time.monotonic()
+                self.client.post(
+                    f"/api/units/{unit.slug}/{path}", data='{"power": "ON"}', content_type="application/json"
+                )
+                self.assertLess(time.monotonic() - started, 6.0, "the request waited for the agent")
+                unit.refresh_from_db()
+                self.assertEqual(
+                    unit.last_error,
+                    f"{action} failed: Timed out at {unit.host}:{unit.port}: no complete reply within the "
+                    f"{name}'s 1.6 s deadline",
+                )
+        self.assertEqual(set(self.query_threads), {self.main_thread})
+
     def test_the_deadline_grows_one_socket_timeout_per_eight_units_up_to_its_cap(self) -> None:
         """One 9 s timeout plus 1 s for up to eight units, one more timeout per further eight, never over 25 s."""
         for count, deadline in ((1, 10.0), (8, 10.0), (9, 19.0), (16, 19.0), (17, 25.0), (100, 25.0)):
@@ -1215,36 +1246,41 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
         "led_gpio": 27,
     }
 
-    def agent(self, changes: Dict[str, Any], reply: Any) -> Callable[..., Any]:
-        """Return a stand-in agent that changes the unit's row before it answers.
+    @contextlib.contextmanager
+    def changing(self, reply: Any, **changes: Any) -> Generator[None]:
+        """Let the agent answer, and change the unit's row before that answer is stored.
+
+        The row changes in the request's own thread, because a pool thread cannot see the test's transaction.
 
         Args:
-            changes: Columns another process writes meanwhile; a function is called then for its value.
-            reply: The agent's reply, or an exception to raise.
+            reply: The agent's reply, or an exception it raises.
+            **changes: Columns another process writes meanwhile; a function is called then for its value.
 
-        Returns:
-            Replacement for `_http_json`.
+        Yields:
+            Nothing; the stand-ins are in place meanwhile.
 
         """
+        real_ask: Callable[..., Any] = agent_client._ask_at_once
 
-        def _answer(*args: Any, **kwargs: Any) -> Any:
-            """Change the row, then answer or fail.
+        def ask(calls: Any, deadline: float) -> Any:
+            """Run the calls, then change the row.
 
             Args:
-                *args: Ignored positional arguments.
-                **kwargs: Ignored keyword arguments.
+                calls: The agent calls.
+                deadline: Their deadline.
 
             Returns:
-                The reply.
+                The replies.
 
             """
+            replies: Any = real_ask(calls, deadline)
             values: Dict[str, Any] = {name: value() if callable(value) else value for name, value in changes.items()}
             ACUnit.objects.filter(slug=self.slug).update(**values)
-            if isinstance(reply, BaseException):
-                raise reply
-            return reply
+            return replies
 
-        return _answer
+        answer: Dict[str, Any] = {"side_effect": reply} if isinstance(reply, BaseException) else {"return_value": reply}
+        with patch.object(agent_client, "_http_json", **answer), patch.object(agent_client, "_ask_at_once", ask):
+            yield
 
     def row(self, *names: str) -> Dict[str, Any]:
         """Return columns of the unit's row.
@@ -1273,7 +1309,7 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
                 with self.subTest(call=name, reply=repr(reply)[:30]):
                     ACUnit.objects.filter(slug=self.slug).update(**original)
                     unit: ACUnit = ACUnit.objects.get(slug=self.slug)
-                    with patch.object(agent_client, "_http_json", self.agent(self.CONFIG, reply)):
+                    with self.changing(reply, **self.CONFIG):
                         call(unit)
                     self.assertEqual(self.row(*self.CONFIG), self.CONFIG)
                     self.assertTrue(self.row("is_online")["is_online"], "the reply itself was stored")
@@ -1282,7 +1318,7 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
         """An agent whose indoor unit does not answer changes no setting, also not back to the old copy."""
         unit: ACUnit = ACUnit.objects.get(slug=self.slug)
         changes: Dict[str, Any] = {"power": "ON", "mode": "HEAT", "target_temp": 26.0, "room_temp": 19.0}
-        with patch.object(agent_client, "_http_json", self.agent(changes, agent_payload(connected=False))):
+        with self.changing(agent_payload(connected=False), **changes):
             agent_client.send_unit_command(unit, {"power": "OFF"})
         self.assertEqual(self.row(*changes), changes)
         self.assertFalse(self.row("cn105_connected")["cn105_connected"])
@@ -1296,34 +1332,10 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
                 with self.subTest(reply=repr(reply)[:30], parallel=parallel):
                     ACUnit.objects.filter(slug=self.slug).update(power="OFF", target_temp=20.0, last_synced_at=None)
                     unit: ACUnit = ACUnit.objects.get(slug=self.slug)
-                    # The pool thread has no access to the test's transaction, so the row changes in this thread.
-                    real_ask: Callable[..., Any] = agent_client._ask_at_once
-
-                    def ask(calls: Any, deadline: float) -> Any:
-                        """Run the calls, then store the newer row before the replies are.
-
-                        Args:
-                            calls: The agent calls.
-                            deadline: Their deadline.
-
-                        Returns:
-                            The replies.
-
-                        """
-                        replies: Any = real_ask(calls, deadline)
-                        ACUnit.objects.filter(slug=self.slug).update(**newer, last_synced_at=timezone.now())
-                        return replies
-
-                    if parallel:
-                        side_effect: Any = [reply] if isinstance(reply, dict) else reply
-                        with (
-                            patch.object(agent_client, "_http_json", side_effect=side_effect),
-                            patch.object(agent_client, "_ask_at_once", ask),
-                        ):
+                    with self.changing(reply, **newer, last_synced_at=timezone.now):
+                        if parallel:
                             (returned,) = agent_client.fetch_units_state([unit])
-                    else:
-                        meanwhile: Dict[str, Any] = {**newer, "last_synced_at": timezone.now}
-                        with patch.object(agent_client, "_http_json", self.agent(meanwhile, reply)):
+                        else:
                             returned = agent_client.fetch_unit_state(unit)
                     self.assertEqual(self.row(*newer), newer)
                     self.assertEqual({name: getattr(returned, name) for name in newer}, newer)

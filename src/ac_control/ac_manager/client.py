@@ -43,8 +43,9 @@ Pis are on the home network.
 Refresh Status, Sync Home Config and `poll_units` (`fetch_units_state`) and OTA Update All
 (`push_units_ota_update`) ask the agents in parallel: only the HTTP calls run in a small thread pool;
 every database read and write stays in the calling thread, in the units' order, and the WebUI handles one
-request at a time (`webui.wsgi`), so SQLite has one writer. Such a round of calls has a deadline as a whole
-(`_poll_deadline`), because a socket timeout bounds each connect and read but not a reply that trickles in.
+request at a time (`webui.wsgi`), so SQLite has one writer. Every call, or round of calls, also has a deadline as
+a whole (`_ask_in_time`, `_poll_deadline`), because a socket timeout bounds each connect and read but neither a slow
+name lookup nor a reply that trickles in.
 
 A reply is stored field by field (`update_fields`), so it never writes back the unit's configuration
 (`host`, `enabled`, ...), which a config sync may have changed while the call waited. The result of a poll
@@ -362,7 +363,8 @@ def _describe_unreachable(unit: ACUnit, exc: BaseException, timeout: float, acti
     """
     target: str = f"{unit.host}:{unit.port}"
     if isinstance(exc, PollDeadlineError):
-        deadline: str = f"{'poll' if action == 'Poll' else action}'s {exc.seconds:g} s deadline"
+        name: str = action if action.startswith("OTA") else action.lower()
+        deadline: str = f"{name}'s {exc.seconds:g} s deadline"
         if not exc.started:
             return f"Not asked: the {deadline} ran out before {target} could be asked"
         return f"Timed out at {target}: no complete reply within the {deadline}"
@@ -801,7 +803,8 @@ def fetch_unit_state(unit: ACUnit, refresh: bool = True) -> ACUnit:
 
     """
     started: datetime = timezone.now()
-    reply: _PollReply = _ask_agent("GET", _state_url(unit, refresh), _poll_timeout(refresh))
+    timeout: float = _poll_timeout(refresh)
+    reply: _PollReply = _ask_in_time(partial(_ask_agent, "GET", _state_url(unit, refresh), timeout), timeout)
     return _store_poll_reply(unit, reply, refresh, started)
 
 
@@ -861,6 +864,22 @@ def _ask_at_once(calls: Sequence[Callable[[], _PollReply]], deadline: float) -> 
         # Never wait here for a call that is still running, and drop the calls that have not started.
         pool.shutdown(wait=False, cancel_futures=True)
     return [_finished_reply(future, deadline) for future in futures]
+
+
+def _ask_in_time(call: Callable[[], _PollReply], timeout: float) -> _PollReply:
+    """Make one agent call and give up when it takes too long as a whole, the name lookup included.
+
+    Args:
+        call: The call; network only.
+        timeout: Its socket timeout in seconds.
+
+    Returns:
+        The agent's reply; a `PollDeadlineError` when it is not complete after the time to connect, one full read
+        timeout and `POLL_DEADLINE_MARGIN_SECONDS`.
+
+    """
+    (reply,) = _ask_at_once([call], _connect_timeout(timeout) + timeout + POLL_DEADLINE_MARGIN_SECONDS)
+    return reply
 
 
 def _finished_reply(future: Future[_PollReply], deadline: float) -> _PollReply:
@@ -953,13 +972,18 @@ def send_unit_command(
     summary_parts: list[str] = [f"{k}={v}" for k, v in changes.items() if v is not None]
     summary: str = ", ".join(summary_parts) or "state update"
 
+    reply: _PollReply = _ask_in_time(
+        partial(_ask_agent, "POST", url, COMMAND_TIMEOUT_SECONDS, changes), COMMAND_TIMEOUT_SECONDS
+    )
+    data: Dict[str, Any] = reply.data
     try:
-        data: Dict[str, Any] = _http_json("POST", url, payload=changes, timeout=COMMAND_TIMEOUT_SECONDS)
+        if reply.error is not None:
+            raise reply.error
         updated: ACUnit = _apply_agent_response_to_unit(unit, data)
     except Exception as exc:
         if _allow_local_fallback(unit, exc):
             return _simulate_command(unit, changes, summary, source)
-        error: str = _record_failure(unit, exc, "Command", COMMAND_TIMEOUT_SECONDS)
+        error: str = _record_failure(unit, exc, "Command", COMMAND_TIMEOUT_SECONDS, body=reply.error_body)
         _log(unit, source, f"{summary} (FAILED: {error})", False)
         return unit
     if _applied_unconfirmed(data):
@@ -991,9 +1015,12 @@ def _post_agent_toggle(unit: ACUnit, source: str, action: str) -> ACUnit:
 
     """
     url: str = f"http://{unit.host}:{unit.port}/api/toggle"
+    # No body: the agent accepts a bodiless POST (Content-Length: 0).
+    reply: _PollReply = _ask_in_time(partial(_ask_agent, "POST", url, COMMAND_TIMEOUT_SECONDS), COMMAND_TIMEOUT_SECONDS)
+    data: Dict[str, Any] = reply.data
     try:
-        # No body: the agent accepts a bodiless POST (Content-Length: 0).
-        data: Dict[str, Any] = _http_json("POST", url, timeout=COMMAND_TIMEOUT_SECONDS)
+        if reply.error is not None:
+            raise reply.error
         updated: ACUnit = _apply_agent_response_to_unit(unit, data)
     except Exception as exc:
         if _allow_local_fallback(unit, exc):
@@ -1002,7 +1029,7 @@ def _post_agent_toggle(unit: ACUnit, source: str, action: str) -> ACUnit:
             updated = _apply_agent_response_to_unit(unit, sim.get_payload(refresh=False))
             _log(updated, f"{source} (sim)", f"Toggled power -> {updated.power}", True)
             return updated
-        error: str = _record_failure(unit, exc, action, COMMAND_TIMEOUT_SECONDS)
+        error: str = _record_failure(unit, exc, action, COMMAND_TIMEOUT_SECONDS, body=reply.error_body)
         # The error already starts with "Toggle failed:".
         _log(unit, source, error, False)
         return unit
@@ -1050,7 +1077,8 @@ def push_unit_ota_update(unit: ACUnit, restart: bool = True) -> Dict[str, Any]:
 
     """
     bundle: Dict[str, Any] = collect_agent_bundle()
-    return _store_ota_reply(unit, _ask_agent_ota(_ota_url(unit), bundle, restart), bundle)
+    call: Callable[[], _PollReply] = partial(_ask_agent_ota, _ota_url(unit), bundle, restart)
+    return _store_ota_reply(unit, _ask_in_time(call, OTA_TIMEOUT_SECONDS), bundle)
 
 
 def push_units_ota_update(units: Sequence[ACUnit], restart: bool = True) -> Dict[str, Dict[str, Any]]:
