@@ -281,11 +281,11 @@
         ? `<div class="unit-error">${escapeHtml(u.last_error)}</div>`
         : "";
       const busyText = BUSY_LABELS[busy] || (globalBusy === "ota-all" ? "Waiting for OTA Update All…" : "Working…");
-      const busyRow = locked
-        ? `<div class="unit-busy">${escapeHtml(busyText)}</div>`
-        : "";
+      // Always there: if the line came and went, every control below it would move away between two taps.
+      const busyRow = `<div class="unit-busy">${locked ? escapeHtml(busyText) : "&nbsp;"}</div>`;
+      // Both words fit beside the setpoint on a 390 px phone. A longer one wraps and moves the controls below it.
       const compressorRow = u.is_online && (u.cn105_connected || u.mock_mode)
-        ? `<div class="unit-meta">Compressor: ${u.operating ? "running" : "idle"}</div>`
+        ? `<div class="unit-meta">Compressor: ${u.operating ? "on" : "idle"}</div>`
         : "";
       // The agent sends an empty wide vane for a unit whose settings reply does not carry one: no chip is lit.
       const wideVaneNote = u.wide_vane === ""
@@ -582,6 +582,20 @@
     }
     flushPendingTemp(slug);
   }
+
+  // Every change redraws the cards. A mouse press that spans a redraw ends on a new copy of its button, for which the
+  // browser makes no click, so make it here. A touch needs no help: its click comes only when the finger lifts.
+  let pressedButton = null;
+  document.getElementById("units-grid").addEventListener("pointerdown", (e) => {
+    pressedButton = e.pointerType === "mouse" && e.button === 0 ? e.target.closest("button") : null;
+  });
+  document.getElementById("units-grid").addEventListener("pointerup", (e) => {
+    const began = pressedButton;
+    const ended = e.target.closest("button");
+    pressedButton = null;
+    // Only for the same button in the same state: a POWER button may offer the opposite by now.
+    if (began && ended && !began.isConnected && began.outerHTML === ended.outerHTML) ended.click();
+  });
 
   document.getElementById("units-grid").addEventListener("click", (e) => {
     const btn = e.target.closest("button");

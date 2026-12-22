@@ -140,13 +140,17 @@ class FakeElement {
     if (selector !== "button") throw new Error(`stub querySelectorAll(${selector})`);
     return this.kids.slice();
   }
+  get isConnected() { return this.doc.body.contains(this); }
+  get outerHTML() { return `<${this.tagName} ${JSON.stringify(this.attrs)}>${this.html}`; }
   focus() { if (!this.disabled) this.doc.activeElement = this; }
   click() {
     // Like a browser: a disabled button gets no click event, an aria-disabled one does.
-    if (this.disabled) return;
-    const event = { type: "click", target: this };
+    if (!this.disabled) this.dispatch("click");
+  }
+  dispatch(type, details) {
+    const event = Object.assign({ type, target: this }, details);
     for (let el = this; el; el = el.parent) {
-      for (const fn of el.listeners.click || []) {
+      for (const fn of el.listeners[type] || []) {
         try {
           const out = fn.call(el, event);
           if (out && typeof out.catch === "function") out.catch((err) => errors.push(describe(err)));
@@ -355,6 +359,17 @@ const h = {
       && (text === undefined || stripTags(b.html) === text)) || null;
   },
   cards: () => h.grid().innerHTML.split("<article").slice(1).map((c) => stripTags(`<article${c}`)),
+  // Press a button, let something happen, release over the button that is then in its place. A browser makes the
+  // click itself when that is the same element and, for a touch, whenever the finger leaves the screen.
+  async press(find, meanwhile, pointerType = "mouse", mouseButton = 0) {
+    const began = find();
+    began.dispatch("pointerdown", { pointerType, button: mouseButton });
+    await meanwhile();
+    const ended = find();
+    ended.dispatch("pointerup", { pointerType, button: mouseButton });
+    if (mouseButton === 0 && (ended === began || pointerType === "touch")) ended.click();
+    await flush();
+  },
   posts: () => h.requests.filter((r) => r.method === "POST"),
   notice() {
     const box = h.doc.getElementById("notice");
@@ -728,6 +743,68 @@ class DashboardScriptTests(WebUIApiTestBase):
         for value in result["sent"]:
             self.assertTrue(16.0 <= value <= 31.0 and value * 2 == int(value * 2), value)
 
+    def test_the_line_that_names_a_running_command_never_moves_the_controls(self) -> None:
+        """The line is there before, during and after a command, so + stays under the finger between two taps."""
+        result: Any = self.run_script(
+            """
+            async function scenario(h) {
+              const lines = () => h.grid().innerHTML.split("<article").slice(1)
+                .map((card) => /<div class="unit-busy">([^<]*)<\\/div>\\s*<\\/div>\\s*<button/.exec(card)?.[1]);
+              await h.start();
+              const slug = h.server.state.units[0].slug;
+              const out = { before: lines() };
+              h.hold = (req) => req.method === "POST";
+              h.button({ slug, action: "temp-step" }, "+").click(); await h.flush();
+              out.during = lines();
+              await h.release();
+              out.after = lines();
+              return out;
+            }
+            """
+        )
+        self.assertEqual(result["before"], ["&nbsp;", "&nbsp;"])
+        self.assertEqual(result["during"], ["Sending…", "&nbsp;"])
+        self.assertEqual(result["after"], ["&nbsp;", "&nbsp;"])
+
+    def test_a_press_that_spans_a_redraw_counts_once(self) -> None:
+        """The cards are redrawn whenever a reply arrives, also between the press and the release of a button."""
+        result: Any = self.run_script(
+            """
+            async function scenario(h) {
+              await h.start();
+              const unit = h.server.state.units[0];
+              unit.target_temp = 22.0;
+              unit.power = "OFF";
+              const redraw = async () => { h.byId("btn-refresh").click(); await h.flush(); };
+              await redraw();
+              const plus = () => h.button({ slug: unit.slug, action: "temp-step" }, "+");
+              const minus = () => h.button({ slug: unit.slug, action: "temp-step" }, "-");
+              const power = () => h.button({ slug: unit.slug, action: "toggle" });
+              const sent = async (...press) => {
+                const before = h.posts().length;
+                await h.press(...press);
+                return h.posts().slice(before).map((r) => JSON.parse(r.body));
+              };
+              const out = {};
+              out.still = await sent(plus, async () => {});
+              out.redrawn = await sent(plus, redraw);
+              out.touch = await sent(plus, redraw, "touch");
+              out.rightButton = await sent(plus, redraw, "mouse", 2);
+              let button = plus;
+              out.releasedElsewhere = await sent(() => button(), async () => { await redraw(); button = minus; });
+              // Meanwhile the unit was switched on: the button now offers OFF, which nobody asked for.
+              out.offersSomethingElse = await sent(power, async () => { unit.power = "ON"; await redraw(); });
+              return out;
+            }
+            """
+        )
+        self.assertEqual(result["still"], [{"target_temp": 22.5}])
+        self.assertEqual(result["redrawn"], [{"target_temp": 23}])
+        self.assertEqual(result["touch"], [{"target_temp": 23.5}])
+        self.assertEqual(result["rightButton"], [])
+        self.assertEqual(result["releasedElsewhere"], [])
+        self.assertEqual(result["offersSomethingElse"], [])
+
     def test_the_power_button_asks_for_the_state_it_offers(self) -> None:
         """The button sends OFF from a card that shows ON and ON from one that shows OFF, never "the other state"."""
         result: Any = self.run_script(
@@ -894,7 +971,7 @@ class DashboardScriptTests(WebUIApiTestBase):
         )
         online, simulated, no_link, offline, unchecked = result["cards"]
         self.assertIn("Online: AC responding", online)
-        self.assertIn("Compressor: running", online)
+        self.assertIn("Compressor: on", online)
         self.assertIn("Simulated: not a real AC", simulated)
         self.assertIn("Pi reachable, AC not responding", no_link)
         self.assertNotIn("Online: AC responding", no_link)
