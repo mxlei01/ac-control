@@ -1715,7 +1715,7 @@ def test_documents_say_what_the_agent_does_after_and_before_a_command_in_plain_w
         "Unlike `mitsi.py`, and SwiCago with its automatic updates, the agent never sends a command again by itself.",
         "If the agent has not read the unit's settings since it started, it reads them just before the command; if "
         "the unit does not answer, nothing is sent",
-        "The POWER button always reads the settings first anyway.",
+        "`POST /api/toggle` always reads the settings first.",
         "The agent writes each command in the form the unit's own replies show it uses",
         "and units running SwiCago-based controllers are expected to answer it;",
     ):

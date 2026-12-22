@@ -757,7 +757,8 @@ def _store_poll_reply(unit: ACUnit, reply: _PollReply, refresh: bool, started: d
 
     """
     newer: Optional[ACUnit] = ACUnit.objects.filter(pk=unit.pk, last_synced_at__gt=started).first()
-    if newer is not None:
+    # A time still to come was stored before the clock was set back (a VM's, at start-up) and tells nothing.
+    if newer is not None and newer.last_synced_at is not None and newer.last_synced_at <= timezone.now():
         return newer
     failure: Optional[Exception] = reply.error
     if failure is None:

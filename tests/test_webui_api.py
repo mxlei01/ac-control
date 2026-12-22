@@ -1219,7 +1219,7 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
         """Return a stand-in agent that changes the unit's row before it answers.
 
         Args:
-            changes: Columns another process writes meanwhile.
+            changes: Columns another process writes meanwhile; a function is called then for its value.
             reply: The agent's reply, or an exception to raise.
 
         Returns:
@@ -1238,7 +1238,8 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
                 The reply.
 
             """
-            ACUnit.objects.filter(slug=self.slug).update(**changes)
+            values: Dict[str, Any] = {name: value() if callable(value) else value for name, value in changes.items()}
+            ACUnit.objects.filter(slug=self.slug).update(**values)
             if isinstance(reply, BaseException):
                 raise reply
             return reply
@@ -1295,8 +1296,6 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
                 with self.subTest(reply=repr(reply)[:30], parallel=parallel):
                     ACUnit.objects.filter(slug=self.slug).update(power="OFF", target_temp=20.0, last_synced_at=None)
                     unit: ACUnit = ACUnit.objects.get(slug=self.slug)
-                    # Later than any clock reading of this poll, as another process would have stored it meanwhile.
-                    synced: Dict[str, Any] = {"last_synced_at": timezone.now() + timedelta(seconds=60)}
                     # The pool thread has no access to the test's transaction, so the row changes in this thread.
                     real_ask: Callable[..., Any] = agent_client._ask_at_once
 
@@ -1312,7 +1311,7 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
 
                         """
                         replies: Any = real_ask(calls, deadline)
-                        ACUnit.objects.filter(slug=self.slug).update(**newer, **synced)
+                        ACUnit.objects.filter(slug=self.slug).update(**newer, last_synced_at=timezone.now())
                         return replies
 
                     if parallel:
@@ -1323,7 +1322,8 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
                         ):
                             (returned,) = agent_client.fetch_units_state([unit])
                     else:
-                        with patch.object(agent_client, "_http_json", self.agent({**newer, **synced}, reply)):
+                        meanwhile: Dict[str, Any] = {**newer, "last_synced_at": timezone.now}
+                        with patch.object(agent_client, "_http_json", self.agent(meanwhile, reply)):
                             returned = agent_client.fetch_unit_state(unit)
                     self.assertEqual(self.row(*newer), newer)
                     self.assertEqual({name: getattr(returned, name) for name in newer}, newer)
@@ -1336,6 +1336,15 @@ class RowChangedWhileWaitingTests(WebUIApiTestBase):
         with patch.object(agent_client, "_http_json", return_value=agent_payload(power="OFF")):
             agent_client.fetch_unit_state(ACUnit.objects.get(slug=self.slug))
         self.assertEqual(self.row("power"), {"power": "OFF"})
+
+    def test_a_time_still_to_come_does_not_hold_polls_back(self) -> None:
+        """Settings stored before the clock was set back by hours are replaced by the next poll."""
+        ACUnit.objects.filter(slug=self.slug).update(power="ON", last_synced_at=timezone.now() + timedelta(hours=8))
+        with patch.object(agent_client, "_http_json", return_value=agent_payload(power="OFF")):
+            unit: ACUnit = agent_client.fetch_unit_state(ACUnit.objects.get(slug=self.slug))
+        self.assertEqual(self.row("power"), {"power": "OFF"})
+        assert unit.last_synced_at is not None
+        self.assertLess(unit.last_synced_at, timezone.now() + timedelta(minutes=1))
 
 
 class SetpointStepTests(WebUIApiTestBase):
