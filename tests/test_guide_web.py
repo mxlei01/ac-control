@@ -316,6 +316,13 @@ a.fire("visibilitychange");
 a.fire("storage");
 assert.equal(a.gate(), current);
 assert.equal(shared.writes, writes);
+// Its own last write is not news to a tab.
+a.type(a.fields()[1], "180");
+assert.notEqual(shared.writes, writes);
+a.fire("visibilitychange");
+assert.equal(a.gate(), current);
+a.rename("Den");
+assert.equal(JSON.parse(shared.text).units[0].name, "Den");
 a.newController();
 assert.equal(JSON.parse(shared.text).units.length, 3);
 assert.equal(JSON.parse(shared.text).units[1].book[4].f0, "ac-den");

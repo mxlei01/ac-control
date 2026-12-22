@@ -518,6 +518,13 @@ DOCUMENT_SAFETY_SENTENCES: tuple[tuple[Path, str], ...] = (
     # The note on the breaker comes off only when the helper takes the breaker over for the readings.
     (WIRING, "each female end taped, and the case's lid is off. A helper takes the note off and works the breaker."),
     (WIRING, "never probe inside the unit while it is powered."),
+    # The unit is open for the F1 holder's place in Step 8 only, so Step 15 compares and Step 17 puts it there.
+    (
+        WIRING,
+        "Check the empty insulated holder and its joints against the space noted in Step 8, stop if they do not fit, "
+        "then fit it in the red wire close to pin 1.",
+    ),
+    (WIRING, "put the F1 holder in the place chosen in Step 8, close the unit, rest the open case beside it"),
     (
         WIRING,
         "if the blue core is there, the contacts are numbered from the wrong end: unplug and stop, as a reversed plug "

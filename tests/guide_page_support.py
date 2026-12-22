@@ -104,6 +104,11 @@ function open(width = 1300) {
   tab.tick = (box, on = true) => { box.checked = on; box.onchange(); };
   tab.type = (field, text) => { field.value = text; field.oninput(); };
   tab.score = () => $("score").textContent;
+  tab.rename = text => {
+    $("log").onclick();
+    tab.type($("drawer-content").all().find(e => e.tag === "input"), text);
+    $("close").onclick();
+  };
   tab.newController = () => {
     $("log").onclick();
     $("drawer-content").all().find(e => e.tag === "button" && e.textContent === "+ New controller").onclick();
