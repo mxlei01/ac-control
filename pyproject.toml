@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "ac-control"
-version = "0.1.8"
+version = "0.1.9"
 description = "A CN105 controller for Mitsubishi Electric indoor units: Raspberry Pi Zero 2 W nodes and a single-worker Django + SQLite WebUI."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"

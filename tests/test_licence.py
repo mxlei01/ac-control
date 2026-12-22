@@ -50,7 +50,7 @@ AGPL_ENCLOSURE_SENTENCE: str = (
     "else; the case itself is under the project's MIT licence."
 )
 
-VERSION: str = "0.1.8"
+VERSION: str = "0.1.9"
 LICENSE_EXPRESSION: str = "MIT AND BSD-2-Clause"
 LICENSE_FILES: list[str] = ["LICENSE", "THIRD-PARTY-NOTICES.md", "src/ac_control/mitsi/LICENSE"]
 
