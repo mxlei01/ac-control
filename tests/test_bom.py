@@ -1303,7 +1303,7 @@ MANIFEST: tuple[tuple[str, str, str, str], ...] = (
     ("Screw, M2.5 x 8 mm, pan head", "Case and fasteners", "Required", "4"),
     ("Cable tie, nylon, no wider than 2.5 mm", "Case and fasteners", "Required", "1"),
     ("Removable adhesive mounting strips, picture-hanging type", "Case and fasteners", "Required", "1"),
-    ("Soldering iron with stand, and solder", "Tools", "Tool", "1"),
+    ("Soldering iron with stand, solder and fume extraction", "Tools", "Tool", "1"),
     ("Flush cutters", "Tools", "Tool", "1"),
     ("Wire stripper for 26 AWG stranded wire", "Tools", "Tool", "1"),
     ("Wire cutter and stripper, 10 to 22 AWG", "Tools", "Tool", "1"),
@@ -1327,7 +1327,7 @@ MANIFEST: tuple[tuple[str, str, str, str], ...] = (
     # Round 3 close-out: the pull test holds the contact by its mating box in pliers (guide page 11).
     ("Pliers, flat or snipe-nose", "Tools", "Tool", "1"),
     ("Current-limited 12 V DC bench supply and insulated leads", "Shared by all controllers", "Tool", "1"),
-    ("Current recorder for startup and operating peaks", "Shared by all controllers", "Tool", "1"),
+    ("Two-channel recorder for the 12 V input current and the Pi's 5 V", "Shared by all controllers", "Tool", "1"),
     ("USB power supply with a micro-USB cable, 5.1 V 2.5 A", "Shared by all controllers", "Tool", "1"),
     # For the desk measurement of the bare Pi's current (guide page 4); never on the unit.
     ("USB power meter, inline, micro-USB", "Shared by all controllers", "Optional", "1"),
@@ -1372,7 +1372,8 @@ def test_f1_and_its_bench_equipment_protect_the_red_supply_path(guide: ModuleTyp
     assert "With output off, connect +12 V to test header pin 1 and return to pin 2." in supply["Purpose"]
     assert "Disconnect the bench supply and all test equipment before connecting to CN105." in supply["Notes"]
     assert "Leave pins 3 to 5 isolated." in _row("test header", _part("B05B-PASK"))["Purpose"]
-    recorder: dict[str, str] = _row("startup current recorder", _item_has("Current recorder"))
+    recorder: dict[str, str] = _row("startup current recorder", _item_has("Two-channel recorder"))
+    assert "the 12 V input current and the Pi's 5 V at the same time" in recorder["Purpose"]
     assert "pulse duration and peak current" in recorder["Purpose"]
     assert "Repeat with F1 fitted" in recorder["Purpose"]
     assert "bench supply" in " ".join(guide.tools())
@@ -2222,6 +2223,7 @@ GUIDE_ASKS: tuple[tuple[str, str, str], ...] = (
     ("parts", "a knife for the jacket", "Knife or jacket stripper for the 4.8 mm cable jacket"),
     ("parts", "desoldering braid", "Desoldering braid or pump"),
     ("parts", "eye protection", "Eye protection"),
+    ("parts", "fume extraction", "Soldering iron with stand, solder and fume extraction"),
     ("parts", "a JST B05B-PASK test header", "Test header, JST PA, 5 pins"),
     ("parts", "an M2.5 tap and tap wrench", "Hand tap, M2.5 x 0.45, with a tap wrench"),
     ("parts", "calipers and a tape measure", "Calipers"),
@@ -2355,7 +2357,7 @@ GUIDE_PAGE_CITATIONS: dict[str, tuple[str, ...]] = {
     "Pliers, flat or snipe-nose": ("cable",),
     "F1 inline fuse and insulated holder, DC-rated": ("fuse",),
     "Current-limited 12 V DC bench supply and insulated leads": ("bench-supply",),
-    "Current recorder for startup and operating peaks": ("bench-load", "fuse-check"),
+    "Two-channel recorder for the 12 V input current and the Pi's 5 V": ("bench-load", "fuse-check"),
     "microSD card": ("pi-setup",),
     "Solderable breadboard, mini, 50.8 x 38.1 mm": ("board",),
     "Printed lid": ("commissioning", "commissioning"),

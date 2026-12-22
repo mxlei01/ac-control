@@ -1247,7 +1247,7 @@ def test_page_3_tools_card_lists_every_tool_the_pages_use(generator: ModuleType,
     card: Box = card_with(page, "6. Tools and supplies")
     text: str = " ".join(s.text for s in page.within(card))
     for phrase in (
-        "Soldering iron, stand, rosin-core solder, desoldering braid and eye protection",
+        "Soldering iron, stand, rosin-core solder, desoldering braid, eye protection and fume extraction",
         "a 26 AWG wire stripper",
         "a crimp tool, the DxCRIMP kit's JST-PH die or JST WC-620 (page 11)",
         "masking tape, paint, a cleaning wipe and a cardboard box to rest the case on",

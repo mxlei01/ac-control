@@ -104,11 +104,15 @@ SPEC_CHECKS: dict[str, tuple[str, str, str]] = {
         "12 V or the unit's 5 V wired straight to any wire that goes to the Pi, wherever the mistake is; this check "
         "does not depend on counting holes",
     ),
-    "K10": ("Resistance J9 to J15", "About 1 kOhm", "A wrong resistor"),
+    "K10": (
+        "Resistance J9 to J15; then red in hole B3, black in hole B5 (the holes, not the module's pins)",
+        "About 1 kOhm; then about 10 kOhm, the module's own pull-up",
+        "A wrong resistor; if B3 to B5 is open, an open LV or LV1 joint: the unit never answers",
+    ),
     "K11": ("C10 to A10, to the buck's GND joint on top and to D6 and F6", "Each beeps", "or the buck one row off"),
     "K12": ("pin 1 A5, 4 A11, 6 A10, 8 A3, 9 J16, 10 A4, 11 I9", "Each beeps", "wire in the wrong hole"),
 }
-SPEC_WORKED_OUT: tuple[str, ...] = ("K2", "K4", "K5", "K6", "K8")
+SPEC_WORKED_OUT: tuple[str, ...] = ("K2", "K4", "K5", "K6", "K8", "K10")
 SPEC_ALTERNATIVES: tuple[str, str] = (
     "Buck converter: C12 is Vin, C10 and A10 are GND, A11 is 5V.",
     "Level converter: J5 is HV, H4 is HV2, J3 is HV1, A5 is LV, A3 is LV1, A4 is LV2.",
