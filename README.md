@@ -52,7 +52,9 @@ Open <http://127.0.0.1:8000> and press **Refresh Status**: both cards show **Sim
 
 ## Building a controller
 
-**[Interactive build guide](https://github.com/mxlei01/ac-control/blob/master/docs/hardware/ac-control-soldering-and-setup-guide.html)**: press **Download raw file** on that page and open the saved file in a browser. It works offline. Rotate the board, switch to the mirrored underside to check solder joints, and select any panel to enlarge it. Use **Check log** to start a record for each controller and export the readings. Use **PDF** for the printable guide and print the two size checks at 100%.
+[**Interactive build guide**](https://mxlei01.github.io/ac-control/): opens in the browser of a phone or computer. Rotate the board, switch to the mirrored underside to check solder joints, and select any panel to enlarge it. Use **Check log** to start a record for each controller and export the readings. Use **PDF** for the printable guide and print the two size checks at 100%.
+
+The check log stays in the browser you write it in: a phone does not show what you ticked on a computer. Export it when you stop: Safari deletes it after seven days without a visit. To work without a network, use a computer: open the [guide's file](https://github.com/mxlei01/ac-control/blob/master/docs/hardware/ac-control-soldering-and-setup-guide.html), press **Download raw file** and open the saved file in a browser. The saved file keeps a log of its own.
 
 > [!IMPORTANT]
 > **F1 rating unverified.** Before connecting to CN105, measure the controller on a current-limited bench supply and verify that F1 can clear a downstream fault before it damages the cable or indoor board. The accessory wattage alone cannot determine the fuse rating. If the source or protection data are missing, stop before installation. [Fuse selection and checks](docs/hardware/cn105-wiring.md#protecting-the-indoor-board)
@@ -104,7 +106,8 @@ ac-control/
 │   ├── ISSUE_TEMPLATE/            # bug report and feature request forms
 │   └── workflows/
 │       ├── ci.yml                 # lint, format check, ty, bandit, pytest, build, home service install; agent tests on Python 3.11 and 3.13
-│       └── commit-convention.yml  # "Issue #N:" gate for PR titles and commit subjects
+│       ├── commit-convention.yml  # "Issue #N:" gate for PR titles and commit subjects
+│       └── pages.yml              # publishes the interactive build guide at mxlei01.github.io/ac-control
 ├── src/ac_control/
 │   ├── cli.py                     # ac-control-webui, ac-control-manage, ac-control-agent, ac-control-smoke
 │   ├── smoke_check.py
