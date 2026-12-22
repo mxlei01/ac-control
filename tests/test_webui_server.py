@@ -55,13 +55,15 @@ def get_overview(port: int, timeout: float) -> Any:
 
 
 # What clients that hold up nobody else have sent so far: nothing (a browser's spare connection), a request cut off in
-# its headers, and one whose body never comes.
+# its headers, one whose body never comes, and one with a form too long to accept, in which Django looks for its token.
 STALLED_REQUESTS: tuple[bytes, ...] = (
     b"",
     b"",
     b"",
     b"GET /api/overview HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Cut",
     b"POST /api/units/den/update HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 15\r\n\r\n",
+    b"POST /api/units/den/update HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: csrftoken=" + b"a" * 32 + b"\r\n"
+    b"Content-Type: multipart/form-data; boundary=x\r\nContent-Length: 3000000\r\n\r\n",
 )
 
 

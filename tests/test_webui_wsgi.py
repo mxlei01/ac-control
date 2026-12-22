@@ -124,18 +124,46 @@ def test_a_failing_request_passes_the_turn_on() -> None:
     assert answers == [[b"ok"]]
 
 
-def test_a_body_too_long_to_accept_is_left_unread() -> None:
-    """A body over Django's 2.5 MB limit, or without a usable length, reaches the application as the server gave it."""
-    seen: list[Any] = []
+def test_a_body_too_long_to_accept_is_not_read() -> None:
+    """A body over Django's 2.5 MB limit, or one without a usable length, counts as empty."""
+    seen: list[bytes] = []
 
     def app(environ: dict[str, Any], start_response: Any) -> Iterable[bytes]:
-        seen.append(environ["wsgi.input"])
+        seen.append(environ["wsgi.input"].read())
         return [b"ok"]
 
-    given: list[io.BytesIO] = [io.BytesIO(b"x"), io.BytesIO(b"y"), io.BytesIO(b"z")]
-    for length, body in zip(("2621441", "many", ""), given):
+    given: list[io.BytesIO] = [io.BytesIO(b"body") for _ in range(4)]
+    for length, body in zip(("2621441", "many", "", "-1"), given):
         OneRequestAtATime(app)({"CONTENT_LENGTH": length, "wsgi.input": body}, ignore_start)
-    assert [body.read() for body in seen] == [b"x", b"y", b"z"]
+    assert seen == [b"", b"", b"", b""]
+    assert [body.tell() for body in given] == [0, 0, 0, 0]
+
+
+def test_a_long_form_is_refused_without_waiting_for_it() -> None:
+    """Django looks for its CSRF token in a form's body, whatever the length: that must not wait for the client."""
+    body: NeverSent = NeverSent()
+    answers: list[str] = []
+    environ: dict[str, Any] = {
+        "REQUEST_METHOD": "POST",
+        "PATH_INFO": "/api/units/den/update",
+        "SERVER_NAME": "localhost",
+        "SERVER_PORT": "8000",
+        "CONTENT_TYPE": "multipart/form-data; boundary=x",
+        "CONTENT_LENGTH": "3000000",
+        # Without the cookie Django refuses the request before it looks at the form.
+        "HTTP_COOKIE": f"csrftoken={'a' * 32}",
+        "wsgi.input": body,
+    }
+    asking: threading.Thread = threading.Thread(
+        target=application, args=(environ, lambda status, headers, exc_info=None: answers.append(status)), daemon=True
+    )
+    asking.start()
+    asking.join(10.0)
+    answered_meanwhile: list[str] = [*answers]
+    body.over.set()
+    asking.join(10.0)
+    assert answered_meanwhile == ["403 Forbidden"]
+    assert not body.asked.is_set()
 
 
 def test_the_served_application_is_the_guarded_one() -> None:

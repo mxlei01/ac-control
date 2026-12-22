@@ -50,9 +50,10 @@ class OneRequestAtATime:
             length: int = int(environ.get("CONTENT_LENGTH") or 0)
         except ValueError:
             length = 0
-        # Django refuses a longer body by its announced length, without reading it.
-        if 0 < length <= settings.DATA_UPLOAD_MAX_MEMORY_SIZE:
-            environ["wsgi.input"] = io.BytesIO(environ["wsgi.input"].read(length))
+        # The application never gets the client's own stream: reading from it during the turn would wait for the client.
+        # A longer body counts as empty. No page sends one, and Django refuses it by its announced length.
+        accepted: bool = 0 < length <= settings.DATA_UPLOAD_MAX_MEMORY_SIZE
+        environ["wsgi.input"] = io.BytesIO(environ["wsgi.input"].read(length) if accepted else b"")
         with self._turn:
             return self._application(environ, start_response)
 
