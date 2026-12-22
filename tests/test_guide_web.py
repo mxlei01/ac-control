@@ -91,8 +91,10 @@ BENCH_FIELDS: dict[int, list[Any]] = {
 }
 REPOSITORY: Path = Path(__file__).resolve().parent.parent
 # The holes of joints 1 to 34, in their order.
-JOINTS: tuple[str, ...] = tuple(
-    "B6 B10 J9 J15 E10 E11 E12 E13 D3 D4 D5 D6 D7 D8 F3 F4 F5 F6 F7 F8 H15 H16 A3 A4 A5 A10 A11 I9 J16 C10 C12 J5 H4 J3".split()
+JOINTS: tuple[str, ...] = (
+    *("B6", "B10", "J9", "J15", "E10", "E11", "E12", "E13", "D3", "D4", "D5", "D6", "D7", "D8"),
+    *("F3", "F4", "F5", "F6", "F7", "F8", "H15", "H16", "A3", "A4", "A5", "A10", "A11", "I9", "J16"),
+    *("C10", "C12", "J5", "H4", "J3"),
 )
 
 
