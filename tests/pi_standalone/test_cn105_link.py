@@ -555,6 +555,28 @@ class PollTests(CN105LinkTestCase):
         self.assertEqual((set_frame[5 + 5], set_frame[5 + 14]), (0x0A, 0x00))
         self.assertEqual(set_frame[-1], reference_checksum(set_frame[:-1]))
 
+    def test_setpoint_step_follows_the_last_settings_reply(self) -> None:
+        """1.0 only while the unit answers in the one-byte form without the half-degree bit; 0.5 before any reply."""
+        self.assertEqual(self.cn105.state.to_dict()["target_temp_step"], 0.5)
+        self.assertTrue(self.cn105.connect())
+        # (data byte 11, data byte 5) -> (setpoint, step); the fake unit starts with 0xAB and 0x1A.
+        for setpoint, legacy, shown in (
+            (0xAB, 0x1A, (21.5, 0.5)),
+            (0x00, 0x09, (22.0, 1.0)),
+            (0x00, 0x19, (22.5, 0.5)),
+            (0x00, 0x00, (31.0, 1.0)),
+            (0xAC, 0x09, (22.0, 0.5)),
+        ):
+            with self.subTest(setpoint=setpoint, legacy=legacy):
+                self.unit.setpoint, self.unit.legacy_setpoint = setpoint, legacy
+                state: dict[str, Any] = self.cn105.poll_status().to_dict()
+                self.assertEqual((state["target_temp"], state["target_temp_step"]), shown)
+
+        simulator: MitsubishiCN105 = MitsubishiCN105(mock=True)
+        simulator.connect()
+        simulator.apply_settings(target_temp=22.0)
+        self.assertEqual(simulator.poll_status().to_dict()["target_temp_step"], 0.5)
+
     def test_serial_io_error_marks_link_down_and_reopens(self) -> None:
         """A failing write drops the port; the next request re-opens it and re-handshakes."""
         self.assertTrue(self.cn105.connect())

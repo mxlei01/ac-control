@@ -52,8 +52,11 @@ class Command(BaseCommand):
         for unit in qs:
             res = push_unit_ota_update(unit, restart=True)
             if res.get("ok"):
+                # An agent that already has every file as sent installs none of them.
+                known: str = " already installed" if res.get("updated_files") == [] else ""
                 line: str = (
-                    f"[{unit.slug}] OTA update OK -> version {res.get('new_version')} ({unit.host}:{unit.port}); "
+                    f"[{unit.slug}] OTA update OK -> version {res.get('new_version')}{known} "
+                    f"({unit.host}:{unit.port}); "
                     f"{describe_restart(res)}"
                 )
                 # A skipped restart leaves the old code running, so it is a warning, not a failure.

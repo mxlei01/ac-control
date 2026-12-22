@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "ac-control"
-version = "0.1.8"
+version = "0.1.9"
 description = "A CN105 controller for Mitsubishi Electric indoor units: Raspberry Pi Zero 2 W nodes and a single-worker Django + SQLite WebUI."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
@@ -64,7 +64,7 @@ pythonpath = ["src"]
 # deploy/tests checks the shell, systemd, Makefile and CI files against sample inputs.
 testpaths = ["tests", "deploy/tests"]
 # pytest-timeout fails a test that runs longer than this and prints every thread's stack, so a deadlock
-# (for example a lock taken twice) cannot hang `make pytest` or CI. The slowest test takes about 2 s.
+# (for example a lock taken twice) cannot hang `make pytest` or CI. The slowest tests, which start the real server, take about 10 s.
 timeout = 120
 
 [tool.ty.src]

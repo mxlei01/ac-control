@@ -187,6 +187,23 @@ def _write_temp_file(target_dir: Path, filename: str, content: str) -> Path:
     return tmp_path
 
 
+def _already_installed(target_dir: Path, files: Dict[str, str]) -> bool:
+    """Check whether every module of a bundle is installed already, byte for byte.
+
+    Args:
+        target_dir: Agent directory.
+        files: Validated mapping of filename to Python source text.
+
+    Returns:
+        True if no file of the bundle differs from the installed one.
+
+    """
+    return all(
+        (target_dir / filename).is_file() and (target_dir / filename).read_bytes() == content.encode("utf-8")
+        for filename, content in files.items()
+    )
+
+
 def _backup_current_files(target_dir: Path) -> List[str]:
     """Copy the current agent modules to `<target_dir>/.ota-prev/` before any of them is replaced.
 
@@ -302,7 +319,9 @@ def apply_ota_bundle(
     Every new module is written to a temporary file first; the current modules are then copied to
     `.ota-prev/`, and only then are the new files moved into place. A failure while writing leaves
     the live files untouched; a failure while replacing restores the modules already replaced.
-    No temporary files are left behind. Installs are serialised by a lock.
+    No temporary files are left behind. Installs are serialised by a lock. A bundle whose every file already
+    equals the installed one changes nothing, so that `.ota-prev/` keeps the version before this one; the
+    restart still follows.
 
     Args:
         files: Mapping of filename to Python source text.
@@ -312,8 +331,8 @@ def apply_ota_bundle(
         hold_cn105: The CN105 controller's `hold_idle`, passed on to `schedule_self_restart`.
 
     Returns:
-        Dictionary describing the updated files, the previous and new versions, whether the agent is
-        restarting, and `restart_skipped_reason` (empty when it restarts).
+        Dictionary describing the updated files (none when all were installed already), the previous and
+        new versions, whether the agent is restarting, and `restart_skipped_reason` (empty when it restarts).
 
     Raises:
         ValueError: If `files` is empty, contains disallowed filenames, or fails syntax check.
@@ -329,10 +348,11 @@ def apply_ota_bundle(
 
         tmp_paths: Dict[str, Path] = {}
         replaced: List[str] = []
+        changed: Dict[str, str] = {} if _already_installed(target_dir, validated) else validated
         try:
-            for filename, content in sorted(validated.items()):
+            for filename, content in sorted(changed.items()):
                 tmp_paths[filename] = _write_temp_file(target_dir, filename, content)
-            backed_up: List[str] = _backup_current_files(target_dir)
+            backed_up: List[str] = _backup_current_files(target_dir) if changed else []
             try:
                 for filename in sorted(tmp_paths):
                     os.replace(tmp_paths[filename], target_dir / filename)

@@ -36,32 +36,45 @@ successful command count as failed (`is_unanswered_note`). A failed command show
 successful OTA push clears any other stored error but leaves that note, since the push tells nothing of the readings.
 
 Timeouts: 2.5 s for cheap reads, 11 s for commands that make the agent talk to the indoor unit
-(settings, toggle), 9 s for refresh polls and 5 s for OTA pushes. The agent paces CN105 like
-the reference implementations (frames at least 1 s apart), which is what the longer two cover.
-Refresh Status, Sync Home Config and `poll_units` ask the agents in parallel (`fetch_units_state`):
-only the HTTP calls run in a small thread pool; every database read and write stays in the
-calling thread, in the units' order, so the single Gunicorn worker thread still does all SQLite work.
-The poll as a whole has a deadline below Gunicorn's worker timeout (`_poll_deadline`), because a
-socket timeout bounds each connect and read but not a reply that trickles in.
+(settings, toggle), 9 s for refresh polls and 5 s for OTA pushes, for each read; connecting is given up
+after 4 s at most (`CONNECT_TIMEOUT_SECONDS`). The agent paces CN105 like the reference implementations
+(frames at least 1 s apart), which is what the longer two cover. The calls ignore proxy variables: the
+Pis are on the home network.
+Refresh Status, Sync Home Config and `poll_units` (`fetch_units_state`) and OTA Update All
+(`push_units_ota_update`) ask the agents in parallel: only the HTTP calls run in a small thread pool;
+every database read and write stays in the calling thread, in the units' order, and the WebUI handles one
+request at a time (`webui.wsgi`), so SQLite has one writer. Every call, or round of calls, also has a deadline as
+a whole (`_ask_in_time`, `_poll_deadline`), because a socket timeout bounds each connect and read but neither a slow
+name lookup nor a reply that trickles in. A call given up then sends nothing any more (`_AgentCall`).
+
+A reply is stored field by field (`update_fields`), so it never writes back the unit's configuration
+(`host`, `enabled`, ...), which a config sync may have changed while the call waited. The result of a poll
+is dropped when the unit's settings were confirmed after the poll had started, by a command sent from
+another process, say: the newer row stands.
 """
 
 from __future__ import annotations
 
 import contextlib
+import http.client
 import itertools
 import json
 import logging
 import os
+import socket
+import threading
 import urllib.error
 import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from datetime import datetime
+from functools import partial
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from django.conf import settings
 from django.utils import timezone
 
-from ac_control.ac_manager.models import ACUnit, CommandLog
+from ac_control.ac_manager.models import DEFAULT_TARGET_TEMP_STEP, ACUnit, CommandLog
 from ac_control.rpi_agent.cn105 import READING_WORDS
 from ac_control.rpi_agent.ota import collect_agent_bundle, compute_agent_version
 from ac_control.rpi_agent.server import AgentRuntime
@@ -89,29 +102,175 @@ COMMAND_TIMEOUT_SECONDS: float = 11.0
 # goes on, which stays within the late-reply figures.
 REFRESH_TIMEOUT_SECONDS: float = 9.0
 OTA_TIMEOUT_SECONDS: float = 5.0
-# Refresh Status, Sync and `poll_units` ask up to this many agents at once, each with its own timeout. Up to 8
-# units usually take as long as the slowest one, about 9 s at most when an agent is silent.
+# A Pi on the home network accepts a connection at once, so one that has not after 4 s is off or out of reach. The
+# timeouts above still apply to each read, and to connecting where they are shorter.
+CONNECT_TIMEOUT_SECONDS: float = 4.0
+# Refresh Status, Sync, `poll_units` and OTA Update All ask up to this many agents at once, each with its own
+# timeout. Up to 8 units usually take as long as the slowest one, about 9 s at most when an agent is silent.
 MAX_PARALLEL_POLLS: int = 8
 # The socket timeout covers each connect and each read, not a whole call: an agent that sends its reply a byte at
 # a time, or a slow name lookup, can hold a call far longer. So the poll as a whole also has a deadline: one
 # socket timeout per round of `MAX_PARALLEL_POLLS` units plus this margin, and never more than
-# `MAX_POLL_SECONDS`, which leaves Gunicorn's 30 s worker timeout room for the database and the reply. A unit
-# whose agent has not answered by then is stored as timed out; its pool thread is left to finish on its own.
+# `MAX_POLL_SECONDS`. That cap leaves room for the database and the reply within the 30 s that a stopping Gunicorn
+# gives a running request and the 40 s the dashboard waits; Gunicorn itself never ends a request for taking too
+# long. A unit whose agent has not answered by then is stored as timed out; its pool thread is left to finish on
+# its own. OTA Update All has a deadline of the same kind, with connecting counted in.
 POLL_DEADLINE_MARGIN_SECONDS: float = 1.0
 MAX_POLL_SECONDS: float = 25.0
 LOG_SUMMARY_MAX_LENGTH: int = 255
 
+# Columns every agent reply sets.
+REPLY_FIELDS: tuple[str, ...] = (
+    "is_online",
+    "cn105_connected",
+    "mock_mode",
+    "led_state",
+    "agent_version",
+    "running_version",
+    "last_error",
+    "updated_at",
+)
+# Columns a reply sets only when the indoor unit (or a simulator) confirmed the state it carries.
+CONFIRMED_FIELDS: tuple[str, ...] = (
+    "power",
+    "mode",
+    "target_temp",
+    "target_temp_step",
+    "fan_speed",
+    "vane",
+    "wide_vane",
+    "last_synced_at",
+)
+
 _LOCAL_SIMULATORS: Dict[str, AgentRuntime] = {}
+# The development server handles requests on several threads; two of them must not create the same simulator.
+_LOCAL_SIMULATORS_LOCK: threading.Lock = threading.Lock()
+
+
+def _connect_timeout(timeout: float) -> float:
+    """Return how long a call with the given socket timeout may take to connect.
+
+    Args:
+        timeout: The call's socket timeout in seconds.
+
+    Returns:
+        `CONNECT_TIMEOUT_SECONDS`, or the call's own timeout when that is shorter.
+
+    """
+    return min(CONNECT_TIMEOUT_SECONDS, timeout)
+
+
+class _AgentCall:
+    """One agent call on a pool thread that can be given up: from then on it sends nothing, and its connection is cut.
+
+    Without that, a command stuck in a slow name lookup would reach the Pi after a newer one, and a Pi that never
+    ends its reply would keep the thread, and with it a command's exit or the server's stop.
+    """
+
+    # The call that the current pool thread is making, for `_AgentConnection`.
+    running: threading.local = threading.local()
+
+    def __init__(self, ask: Callable[[], _PollReply]) -> None:
+        """Wrap a call.
+
+        Args:
+            ask: The call; network only.
+
+        """
+        self._ask: Callable[[], _PollReply] = ask
+        self._lock: threading.Lock = threading.Lock()
+        self._given_up: bool = False
+        self._connection: Optional[socket.socket] = None
+
+    def __call__(self) -> _PollReply:
+        """Make the call.
+
+        Returns:
+            The agent's reply, or the exception that stopped the call.
+
+        """
+        self.running.call = self
+        try:
+            return self._ask()
+        finally:
+            self.running.call = None
+            with self._lock:
+                if self._connection is not None:
+                    self._connection.close()
+                    self._connection = None
+
+    def connected(self, connection: socket.socket) -> None:
+        """Take note of the call's connection before the request goes out on it.
+
+        Args:
+            connection: The connected socket.
+
+        Raises:
+            TimeoutError: If the call has been given up meanwhile.
+
+        """
+        with self._lock:
+            if self._given_up:
+                raise TimeoutError("given up before the request was sent")
+            # A descriptor of its own, so that `give_up` never touches one the thread has closed.
+            self._connection = connection.dup()
+
+    def give_up(self) -> None:
+        """Let the call send nothing any more and end a read that is still waiting; no effect on a finished call."""
+        with self._lock:
+            self._given_up = True
+            if self._connection is not None:
+                with contextlib.suppress(OSError):
+                    self._connection.shutdown(socket.SHUT_RDWR)
+
+
+class _AgentConnection(http.client.HTTPConnection):
+    """HTTP connection that gives up connecting early and then waits the call's full timeout for each read."""
+
+    def connect(self) -> None:
+        """Connect within `_connect_timeout`, then give the socket the call's own timeout."""
+        timeout: Any = self.timeout
+        self.timeout = _connect_timeout(timeout)
+        try:
+            super().connect()
+        finally:
+            self.timeout = timeout
+        self.sock.settimeout(timeout)
+        call: Optional[_AgentCall] = getattr(_AgentCall.running, "call", None)
+        if call is not None:
+            call.connected(self.sock)
+
+
+class _AgentHTTPHandler(urllib.request.HTTPHandler):
+    """Open `http://` URLs on an `_AgentConnection`; `do_open` still wraps a failure to connect in `URLError`."""
+
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        """Send the request on an `_AgentConnection`.
+
+        Args:
+            req: The request.
+
+        Returns:
+            The agent's response.
+
+        """
+        return self.do_open(_AgentConnection, req)
+
+
+# The empty ProxyHandler keeps `http_proxy` and the like from sending these calls through a proxy.
+_AGENT_OPENER: urllib.request.OpenerDirector = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}), _AgentHTTPHandler
+)
 
 
 class PollDeadlineError(TimeoutError):
-    """Raised in place of an agent's reply that was not complete when the whole poll's deadline ran out."""
+    """Raised in place of an agent's reply that was not complete when a whole round of calls ran out of time."""
 
     def __init__(self, seconds: float, started: bool = True) -> None:
         """Store the deadline, and whether the agent was asked at all before it ran out.
 
         Args:
-            seconds: The poll's deadline in seconds.
+            seconds: The round's deadline in seconds.
             started: False for a unit whose call was still queued (more units than pool threads) when the
                 deadline ran out, so that its agent was never asked.
 
@@ -132,24 +291,25 @@ def _get_local_simulator(unit: ACUnit) -> AgentRuntime:
         Simulated `AgentRuntime` instance for local development.
 
     """
-    if unit.slug not in _LOCAL_SIMULATORS:
-        runtime: AgentRuntime = AgentRuntime(
-            node_name=unit.slug,
-            serial_port=unit.serial_port,
-            led_pin=unit.led_gpio,
-            mock=True,
-        )
-        runtime.cn105.apply_settings(
-            power=unit.power,
-            mode=unit.mode,
-            target_temp=unit.target_temp,
-            fan_speed=unit.fan_speed,
-            vane=unit.vane,
-            # A unit that does not report its wide vane is stored with empty text; the simulator keeps its own.
-            wide_vane=unit.wide_vane or None,
-        )
-        _LOCAL_SIMULATORS[unit.slug] = runtime
-    return _LOCAL_SIMULATORS[unit.slug]
+    with _LOCAL_SIMULATORS_LOCK:
+        if unit.slug not in _LOCAL_SIMULATORS:
+            runtime: AgentRuntime = AgentRuntime(
+                node_name=unit.slug,
+                serial_port=unit.serial_port,
+                led_pin=unit.led_gpio,
+                mock=True,
+            )
+            runtime.cn105.apply_settings(
+                power=unit.power,
+                mode=unit.mode,
+                target_temp=unit.target_temp,
+                fan_speed=unit.fan_speed,
+                vane=unit.vane,
+                # A unit that does not report its wide vane is stored with empty text; the simulator keeps its own.
+                wide_vane=unit.wide_vane or None,
+            )
+            _LOCAL_SIMULATORS[unit.slug] = runtime
+        return _LOCAL_SIMULATORS[unit.slug]
 
 
 def _simulator_fallback_enabled() -> bool:
@@ -208,7 +368,7 @@ def _http_json(
         method: HTTP verb (`GET` or `POST`).
         url: Full target URL on the Raspberry Pi Zero 2 W agent.
         payload: Optional dictionary to serialize as request JSON.
-        timeout: Socket timeout in seconds.
+        timeout: Timeout of each read in seconds; connecting is given up after `_connect_timeout(timeout)`.
 
     Returns:
         Parsed JSON response dictionary.
@@ -224,7 +384,7 @@ def _http_json(
         headers["Content-Type"] = "application/json"
 
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
+    with _AGENT_OPENER.open(req, timeout=timeout) as resp:
         raw: str = resp.read().decode("utf-8")
     parsed: Any = json.loads(raw) if raw else {}
     if not isinstance(parsed, dict):
@@ -236,7 +396,7 @@ def _http_error_body(exc: urllib.error.HTTPError) -> Dict[str, Any]:
     """Read the JSON body of an agent's HTTP error reply.
 
     Args:
-        exc: HTTP error raised by `urlopen`.
+        exc: HTTP error raised by `_http_json`.
 
     Returns:
         Decoded body, or an empty dictionary when it is missing or not a JSON object.
@@ -256,13 +416,14 @@ def _http_error_body(exc: urllib.error.HTTPError) -> Dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def _describe_unreachable(unit: ACUnit, exc: BaseException, timeout: float) -> str:
+def _describe_unreachable(unit: ACUnit, exc: BaseException, timeout: float, action: str) -> str:
     """Explain why an agent did not give a usable reply.
 
     Args:
         unit: Unit that was contacted.
         exc: Exception raised while contacting the agent.
         timeout: Socket timeout that applied, in seconds.
+        action: Short name of the attempted action, for a deadline that ran out.
 
     Returns:
         Human-readable reason that keeps timeouts, refused connections and bad replies apart.
@@ -270,15 +431,17 @@ def _describe_unreachable(unit: ACUnit, exc: BaseException, timeout: float) -> s
     """
     target: str = f"{unit.host}:{unit.port}"
     if isinstance(exc, PollDeadlineError):
+        name: str = action if action.startswith("OTA") else action.lower()
+        deadline: str = f"{name}'s {exc.seconds:g} s deadline"
         if not exc.started:
-            return f"Not asked: the poll's {exc.seconds:g} s deadline ran out before {target} could be asked"
-        return f"Timed out at {target}: no complete reply within the poll's {exc.seconds:g} s deadline"
-    # urlopen wraps errors raised while connecting in URLError and lets read errors through.
+            return f"Not asked: the {deadline} ran out before {target} could be asked"
+        return f"Timed out at {target}: no complete reply within the {deadline}"
+    # urllib wraps errors raised while connecting in URLError and lets read errors through.
     reason: Any = exc.reason if isinstance(exc, urllib.error.URLError) else exc
     if isinstance(reason, ConnectionRefusedError):
         return f"Unreachable at {target} (connection refused: no agent listening)"
     if isinstance(reason, TimeoutError) and isinstance(exc, urllib.error.URLError):
-        return f"Unreachable at {target} (connection timed out after {timeout:g} s)"
+        return f"Unreachable at {target} (connection timed out after {_connect_timeout(timeout):g} s)"
     if isinstance(reason, TimeoutError):
         return f"Timed out at {target}: the agent accepted the connection but sent no reply within {timeout:g} s"
     if isinstance(exc, ValueError):
@@ -331,7 +494,7 @@ def _record_failure(
         unit.is_online = False
         unit.cn105_connected = False
         unit.mock_mode = False
-        error = f"{action} failed: {_describe_unreachable(unit, exc, timeout)}"
+        error = f"{action} failed: {_describe_unreachable(unit, exc, timeout, action)}"
     unit.last_error = error
     unit.save(update_fields=["is_online", "cn105_connected", "mock_mode", "last_error", "updated_at"])
     return error
@@ -456,6 +619,22 @@ def is_unanswered_note(text: str) -> bool:
     )
 
 
+def _setpoint_step(state: Dict[str, Any]) -> float:
+    """Return the setpoint step an agent reports for its indoor unit.
+
+    Args:
+        state: The agent's `state` object.
+
+    Returns:
+        `state["target_temp_step"]` when it is 0.5 or 1.0; else 0.5, as for an agent that does not send it.
+
+    """
+    step: Any = state.get("target_temp_step")
+    if isinstance(step, (int, float)) and not isinstance(step, bool) and step in (0.5, 1.0):
+        return float(step)
+    return DEFAULT_TARGET_TEMP_STEP
+
+
 def _applied_unconfirmed(data: Dict[str, Any]) -> bool:
     """Check whether an agent reply is its `202` for a command the unit acknowledged but did not confirm.
 
@@ -519,6 +698,7 @@ def _apply_agent_response_to_unit(unit: ACUnit, data: Dict[str, Any]) -> ACUnit:
     telemetry and the agent's reason are stored. A reading a confirmed reply lists in `state.unanswered`
     keeps the value stored before, and the card names it (`_unanswered_note`) in place of an empty
     `last_error`; a `202`'s reason replaces that note afterwards (`_keep_unconfirmed_reason`).
+    Only the columns the reply set are written: the row's other columns may have changed since `unit` was read.
 
     Args:
         unit: `ACUnit` instance to update.
@@ -538,24 +718,30 @@ def _apply_agent_response_to_unit(unit: ACUnit, data: Dict[str, Any]) -> ACUnit:
     unit.mock_mode = bool(state.get("mock_mode", False))
     confirmed: bool = _state_confirmed(unit)
     unanswered: List[str] = _unanswered_readings(state) if confirmed else []
+    changed: List[str] = [*REPLY_FIELDS]
     if confirmed:
+        changed.extend(CONFIRMED_FIELDS)
         unit.power = state.get("power", unit.power)
         unit.mode = state.get("mode", unit.mode)
         unit.target_temp = float(state.get("target_temp", unit.target_temp))
+        unit.target_temp_step = _setpoint_step(state)
         # The agent keeps an unanswered reading at its last value, which is its default if the unit never
         # answered it (or not since the agent started); the value stored here is the better last one.
         if "room_temp" not in unanswered:
             unit.room_temp = float(state.get("room_temp", unit.room_temp))
+            changed.append("room_temp")
         unit.fan_speed = str(state.get("fan_speed", unit.fan_speed))
         unit.vane = str(state.get("vane", unit.vane))
         unit.wide_vane = str(state.get("wide_vane", unit.wide_vane))
         if "operating" not in unanswered:
             unit.operating = bool(state.get("operating", False))
+            changed.append("operating")
         # The card's age describes the settings shown, so it moves only with confirmed state.
         unit.last_synced_at = timezone.now()
     else:
         # Nothing is known about the compressor while the indoor unit does not answer.
         unit.operating = False
+        changed.append("operating")
 
     unit.led_state = bool(gpio.get("led_state", unit.power == "ON"))
     # agent_version is the code on the Pi's disk; running_version is the code its process loaded.
@@ -570,13 +756,13 @@ def _apply_agent_response_to_unit(unit: ACUnit, data: Dict[str, Any]) -> ACUnit:
         unit.last_error = _link_down_error(state)
     else:
         unit.last_error = _unanswered_note(unanswered) if unanswered else ""
-    unit.save()
+    unit.save(update_fields=changed)
     return unit
 
 
 @dataclass
 class _PollReply:
-    """What one agent answered to a state poll: its JSON object, or the exception that stopped the call.
+    """What one agent answered to a poll or an OTA push: its JSON object, or the exception that stopped the call.
 
     For an HTTP error reply, `error_body` holds its decoded JSON body, read on the pool thread.
     """
@@ -599,41 +785,51 @@ def _poll_timeout(refresh: bool) -> float:
     return REFRESH_TIMEOUT_SECONDS if refresh else DEFAULT_TIMEOUT_SECONDS
 
 
-def _ask_agent_state(url: str, timeout: float) -> _PollReply:
-    """Fetch one agent's `/api/state`; network only, so it may run on a pool thread.
+def _ask_agent(method: str, url: str, timeout: float, payload: Optional[Dict[str, Any]] = None) -> _PollReply:
+    """Send one agent a request; network only, so it may run on a pool thread.
 
     It never touches the database or a model instance: the caller stores the reply in its own thread.
 
     Args:
-        url: The agent's state URL.
+        method: HTTP verb.
+        url: The agent's URL.
         timeout: Socket timeout in seconds.
+        payload: Request body, if any.
 
     Returns:
         The decoded reply, or the exception raised while fetching it.
 
     """
     try:
-        return _PollReply(data=_http_json("GET", url, timeout=timeout))
+        return _PollReply(data=_http_json(method, url, payload=payload, timeout=timeout))
     except urllib.error.HTTPError as exc:
-        # Read the error body here, inside the poll's deadline, not later on the request's thread: urlopen
+        # Read the error body here, inside the round's deadline, not later on the request's thread: urllib
         # raises as soon as the status line and headers arrive, and a body that stalls would hold that thread.
         return _PollReply(error=exc, error_body=_http_error_body(exc))
     except Exception as exc:
         return _PollReply(error=exc)
 
 
-def _store_poll_reply(unit: ACUnit, reply: _PollReply, refresh: bool) -> ACUnit:
+def _store_poll_reply(unit: ACUnit, reply: _PollReply, refresh: bool, started: datetime) -> ACUnit:
     """Store one agent's poll reply on its unit, or the failure, in the calling thread.
+
+    Nothing is stored when the unit's settings were confirmed after the poll had started (a command or a poll of
+    another process): the reply or failure may be older than what the row holds.
 
     Args:
         unit: The unit that was polled.
         reply: What its agent answered.
         refresh: Whether the agent was asked to query CN105 first (also for the simulator fallback).
+        started: When the poll was started.
 
     Returns:
-        Updated `ACUnit` instance.
+        Updated `ACUnit` instance, or the newer row as it is stored.
 
     """
+    newer: Optional[ACUnit] = ACUnit.objects.filter(pk=unit.pk, last_synced_at__gt=started).first()
+    # A time still to come was stored before the clock was set back (a VM's, at start-up) and tells nothing.
+    if newer is not None and newer.last_synced_at is not None and newer.last_synced_at <= timezone.now():
+        return newer
     failure: Optional[Exception] = reply.error
     if failure is None:
         try:
@@ -674,8 +870,10 @@ def fetch_unit_state(unit: ACUnit, refresh: bool = True) -> ACUnit:
         Updated `ACUnit` instance.
 
     """
-    reply: _PollReply = _ask_agent_state(_state_url(unit, refresh), _poll_timeout(refresh))
-    return _store_poll_reply(unit, reply, refresh)
+    started: datetime = timezone.now()
+    timeout: float = _poll_timeout(refresh)
+    reply: _PollReply = _ask_in_time(partial(_ask_agent, "GET", _state_url(unit, refresh), timeout), timeout)
+    return _store_poll_reply(unit, reply, refresh, started)
 
 
 def fetch_units_state(units: Sequence[ACUnit], refresh: bool = True) -> List[ACUnit]:
@@ -684,16 +882,10 @@ def fetch_units_state(units: Sequence[ACUnit], refresh: bool = True) -> List[ACU
     The HTTP calls run on up to `MAX_PARALLEL_POLLS` pool threads, each with its own timeout, so the
     whole poll takes about as long as the slowest agent, and never longer than its deadline
     (`_poll_deadline`): an agent whose reply is not complete by then is stored as timed out, and its
-    thread is left to finish on its own; a unit whose call had not started is stored as not asked.
+    connection is cut; a unit whose call had not started is stored as not asked.
     The pool threads fetch the JSON, including an HTTP error reply's body, so nothing waits on the
     network afterwards. Every database read and write (storing a reply, a failure, the simulator
-    fallback) happens in the calling thread, unit by unit in the order given, which keeps SQLite on
-    the single Gunicorn worker thread.
-
-    The deadline bounds when this function returns, not when the process can exit: the pool's threads
-    are not daemon threads, so a process that ends right after a poll (`ac-control-manage poll_units`,
-    or a Gunicorn worker that is restarting) waits for any call still running, up to about one more
-    socket timeout for a silent agent and longer for one that trickles its reply.
+    fallback) happens in the calling thread, unit by unit in the order given.
 
     Args:
         units: Units to poll, in the order their results are stored and returned.
@@ -705,28 +897,63 @@ def fetch_units_state(units: Sequence[ACUnit], refresh: bool = True) -> List[ACU
     """
     if not units:
         return []
+    started: datetime = timezone.now()
     timeout: float = _poll_timeout(refresh)
-    deadline: float = _poll_deadline(len(units), timeout)
-    urls: List[str] = [_state_url(unit, refresh) for unit in units]
+    calls: List[Callable[[], _PollReply]] = [
+        partial(_ask_agent, "GET", _state_url(unit, refresh), timeout) for unit in units
+    ]
+    replies: List[_PollReply] = _ask_at_once(calls, _poll_deadline(len(units), timeout))
+    return [_store_poll_reply(unit, reply, refresh, started) for unit, reply in zip(units, replies)]
+
+
+def _ask_at_once(calls: Sequence[Callable[[], _PollReply]], deadline: float) -> List[_PollReply]:
+    """Run agent calls on up to `MAX_PARALLEL_POLLS` pool threads and give up on the unfinished at the deadline.
+
+    Args:
+        calls: The calls, at least one; network only.
+        deadline: How long all of them together may take, in seconds.
+
+    Returns:
+        One reply per call, in the order given (`_finished_reply`).
+
+    """
+    agent_calls: List[_AgentCall] = [_AgentCall(call) for call in calls]
     pool: ThreadPoolExecutor = ThreadPoolExecutor(
-        max_workers=min(MAX_PARALLEL_POLLS, len(urls)), thread_name_prefix="agent-poll"
+        max_workers=min(MAX_PARALLEL_POLLS, len(calls)), thread_name_prefix="agent-call"
     )
     try:
-        futures: List[Future[_PollReply]] = [pool.submit(_ask_agent_state, url, timeout) for url in urls]
+        futures: List[Future[_PollReply]] = [pool.submit(call) for call in agent_calls]
         wait(futures, timeout=deadline)
-    finally:
         # Never wait here for a call that is still running, and drop the calls that have not started.
         pool.shutdown(wait=False, cancel_futures=True)
-    replies: List[_PollReply] = [_finished_reply(future, deadline) for future in futures]
-    return [_store_poll_reply(unit, reply, refresh) for unit, reply in zip(units, replies)]
+        return [_finished_reply(future, deadline) for future in futures]
+    finally:
+        for call in agent_calls:
+            call.give_up()
+
+
+def _ask_in_time(call: Callable[[], _PollReply], timeout: float) -> _PollReply:
+    """Make one agent call and give up when it takes too long as a whole, the name lookup included.
+
+    Args:
+        call: The call; network only.
+        timeout: Its socket timeout in seconds.
+
+    Returns:
+        The agent's reply; a `PollDeadlineError` when it is not complete after the time to connect, one full read
+        timeout and `POLL_DEADLINE_MARGIN_SECONDS`.
+
+    """
+    (reply,) = _ask_at_once([call], _connect_timeout(timeout) + timeout + POLL_DEADLINE_MARGIN_SECONDS)
+    return reply
 
 
 def _finished_reply(future: Future[_PollReply], deadline: float) -> _PollReply:
-    """Give one call's reply once the poll's deadline has passed and its pool has been shut down.
+    """Give one call's reply once the round's deadline has passed and its pool has been shut down.
 
     Args:
         future: The call's future.
-        deadline: The poll's deadline in seconds.
+        deadline: The round's deadline in seconds.
 
     Returns:
         The agent's reply; else a `PollDeadlineError`, marked not started when the call was still queued
@@ -741,11 +968,11 @@ def _finished_reply(future: Future[_PollReply], deadline: float) -> _PollReply:
 
 
 def _poll_deadline(count: int, timeout: float) -> float:
-    """Return how long a poll of several agents may take in all.
+    """Return how long a poll of, or an OTA push to, several agents may take in all.
 
     Args:
-        count: Number of units polled.
-        timeout: Socket timeout of each call.
+        count: Number of units asked.
+        timeout: Time allowed for each call.
 
     Returns:
         One `timeout` per round of `MAX_PARALLEL_POLLS` units plus `POLL_DEADLINE_MARGIN_SECONDS`, at most
@@ -811,13 +1038,18 @@ def send_unit_command(
     summary_parts: list[str] = [f"{k}={v}" for k, v in changes.items() if v is not None]
     summary: str = ", ".join(summary_parts) or "state update"
 
+    reply: _PollReply = _ask_in_time(
+        partial(_ask_agent, "POST", url, COMMAND_TIMEOUT_SECONDS, changes), COMMAND_TIMEOUT_SECONDS
+    )
+    data: Dict[str, Any] = reply.data
     try:
-        data: Dict[str, Any] = _http_json("POST", url, payload=changes, timeout=COMMAND_TIMEOUT_SECONDS)
+        if reply.error is not None:
+            raise reply.error
         updated: ACUnit = _apply_agent_response_to_unit(unit, data)
     except Exception as exc:
         if _allow_local_fallback(unit, exc):
             return _simulate_command(unit, changes, summary, source)
-        error: str = _record_failure(unit, exc, "Command", COMMAND_TIMEOUT_SECONDS)
+        error: str = _record_failure(unit, exc, "Command", COMMAND_TIMEOUT_SECONDS, body=reply.error_body)
         _log(unit, source, f"{summary} (FAILED: {error})", False)
         return unit
     if _applied_unconfirmed(data):
@@ -849,9 +1081,12 @@ def _post_agent_toggle(unit: ACUnit, source: str, action: str) -> ACUnit:
 
     """
     url: str = f"http://{unit.host}:{unit.port}/api/toggle"
+    # No body: the agent accepts a bodiless POST (Content-Length: 0).
+    reply: _PollReply = _ask_in_time(partial(_ask_agent, "POST", url, COMMAND_TIMEOUT_SECONDS), COMMAND_TIMEOUT_SECONDS)
+    data: Dict[str, Any] = reply.data
     try:
-        # No body: the agent accepts a bodiless POST (Content-Length: 0).
-        data: Dict[str, Any] = _http_json("POST", url, timeout=COMMAND_TIMEOUT_SECONDS)
+        if reply.error is not None:
+            raise reply.error
         updated: ACUnit = _apply_agent_response_to_unit(unit, data)
     except Exception as exc:
         if _allow_local_fallback(unit, exc):
@@ -860,7 +1095,7 @@ def _post_agent_toggle(unit: ACUnit, source: str, action: str) -> ACUnit:
             updated = _apply_agent_response_to_unit(unit, sim.get_payload(refresh=False))
             _log(updated, f"{source} (sim)", f"Toggled power -> {updated.power}", True)
             return updated
-        error: str = _record_failure(unit, exc, action, COMMAND_TIMEOUT_SECONDS)
+        error: str = _record_failure(unit, exc, action, COMMAND_TIMEOUT_SECONDS, body=reply.error_body)
         # The error already starts with "Toggle failed:".
         _log(unit, source, error, False)
         return unit
@@ -899,12 +1134,82 @@ def toggle_unit_power(unit: ACUnit, source: str = "webui") -> ACUnit:
 def push_unit_ota_update(unit: ACUnit, restart: bool = True) -> Dict[str, Any]:
     """Push the local `rpi_agent/*.py` code bundle Over-The-Air (OTA) to a Raspberry Pi Zero 2 W node.
 
+    Args:
+        unit: Target `ACUnit` to update over Wi-Fi HTTP.
+        restart: Whether the remote Raspberry Pi Zero 2 W should restart its daemon after applying.
+
+    Returns:
+        The push's result (`_store_ota_reply`).
+
+    """
+    bundle: Dict[str, Any] = collect_agent_bundle()
+    call: Callable[[], _PollReply] = partial(_ask_agent_ota, _ota_url(unit), bundle, restart)
+    return _store_ota_reply(unit, _ask_in_time(call, OTA_TIMEOUT_SECONDS), bundle)
+
+
+def push_units_ota_update(units: Sequence[ACUnit], restart: bool = True) -> Dict[str, Dict[str, Any]]:
+    """Push the local code bundle to several nodes at once and store the results in order.
+
+    As in `fetch_units_state`, only the HTTP calls run on pool threads, and the push as a whole has a deadline.
+    A push still running then is stored as failed although its Pi may yet install the bundle; the next poll
+    shows the version the Pi has.
+
+    Args:
+        units: Units to update, in the order their results are stored.
+        restart: Whether each agent should restart after applying.
+
+    Returns:
+        Unit slug -> the push's result (`_store_ota_reply`), for every unit.
+
+    """
+    if not units:
+        return {}
+    bundle: Dict[str, Any] = collect_agent_bundle()
+    calls: List[Callable[[], _PollReply]] = [partial(_ask_agent_ota, _ota_url(unit), bundle, restart) for unit in units]
+    # Connecting counts too, so that an agent that accepts late still has its whole read timeout.
+    call_seconds: float = _connect_timeout(OTA_TIMEOUT_SECONDS) + OTA_TIMEOUT_SECONDS
+    replies: List[_PollReply] = _ask_at_once(calls, _poll_deadline(len(units), call_seconds))
+    return {unit.slug: _store_ota_reply(unit, reply, bundle) for unit, reply in zip(units, replies)}
+
+
+def _ota_url(unit: ACUnit) -> str:
+    """Return a unit's agent OTA URL.
+
+    Args:
+        unit: Unit to update.
+
+    Returns:
+        `http://<host>:<port>/api/ota/update`.
+
+    """
+    return f"http://{unit.host}:{unit.port}/api/ota/update"
+
+
+def _ask_agent_ota(url: str, bundle: Dict[str, Any], restart: bool) -> _PollReply:
+    """Send one agent the code bundle; network only, so it may run on a pool thread.
+
+    Args:
+        url: The agent's OTA URL.
+        bundle: What `collect_agent_bundle` returned.
+        restart: Whether the agent should restart after applying.
+
+    Returns:
+        The decoded reply, or the exception raised while pushing.
+
+    """
+    return _ask_agent("POST", url, OTA_TIMEOUT_SECONDS, payload={"files": bundle["files"], "restart": restart})
+
+
+def _store_ota_reply(unit: ACUnit, reply: _PollReply, bundle: Dict[str, Any]) -> Dict[str, Any]:
+    """Store and log what one agent answered to an OTA push, or the failure, in the calling thread.
+
     A successful push clears the card's stored error, except a note naming readings the indoor unit did not answer
     (`is_unanswered_note`), which stays until a refresh shows the readings again.
 
     Args:
-        unit: Target `ACUnit` to update over Wi-Fi HTTP.
-        restart: Whether the remote Raspberry Pi Zero 2 W should restart its daemon after applying.
+        unit: The unit whose agent was sent the bundle.
+        reply: What its agent answered.
+        bundle: The bundle that was sent.
 
     Returns:
         Dictionary with `ok`, `new_version`, `updated_files`, `restarting` and
@@ -913,21 +1218,13 @@ def push_unit_ota_update(unit: ACUnit, restart: bool = True) -> Dict[str, Any]:
         bundled file).
 
     """
-    bundle: Dict[str, Any] = collect_agent_bundle()
-    url: str = f"http://{unit.host}:{unit.port}/api/ota/update"
-    try:
-        res: Dict[str, Any] = _http_json(
-            "POST",
-            url,
-            payload={"files": bundle["files"], "restart": restart},
-            timeout=OTA_TIMEOUT_SECONDS,
-        )
-    except Exception as exc:
-        if _allow_local_fallback(unit, exc):
+    res: Dict[str, Any] = reply.data
+    if reply.error is not None:
+        if _allow_local_fallback(unit, reply.error):
             sim: AgentRuntime = _get_local_simulator(unit)
             unit = _apply_agent_response_to_unit(unit, sim.get_payload(refresh=False))
             unit.agent_version = str(bundle["version"])
-            unit.save()
+            unit.save(update_fields=["agent_version", "updated_at"])
             sim_result: Dict[str, Any] = {
                 "ok": True,
                 "updated_files": list(bundle["files"].keys()),
@@ -947,7 +1244,7 @@ def push_unit_ota_update(unit: ACUnit, restart: bool = True) -> Dict[str, Any]:
                 True,
             )
             return sim_result
-        error: str = _record_failure(unit, exc, "OTA update", OTA_TIMEOUT_SECONDS)
+        error: str = _record_failure(unit, reply.error, "OTA update", OTA_TIMEOUT_SECONDS, body=reply.error_body)
         _log(unit, "ota", f"OTA update FAILED: {error}", False)
         return {"ok": False, "error": error}
 
@@ -970,10 +1267,12 @@ def push_unit_ota_update(unit: ACUnit, restart: bool = True) -> Dict[str, Any]:
         unit.last_error = ""
     # last_synced_at is left alone: an OTA reply carries no AC state, so it is not a poll.
     unit.save(update_fields=["agent_version", "running_version", "is_online", "last_error", "updated_at"])
+    # An agent that already has every file as sent installs none of them.
+    files: str = f"{len(bundle['files'])} files" + (", already installed" if res.get("updated_files") == [] else "")
     _log(
         unit,
         "ota",
-        f"OTA update pushed ({len(bundle['files'])} files -> version {new_ver}); {describe_restart(res)}",
+        f"OTA update pushed ({files} -> version {new_ver}); {describe_restart(res)}",
         True,
     )
     return res

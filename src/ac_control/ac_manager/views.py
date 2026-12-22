@@ -23,6 +23,7 @@ from ac_control.ac_manager.client import (
     fetch_units_state,
     is_unanswered_note,
     push_unit_ota_update,
+    push_units_ota_update,
     send_unit_command,
     toggle_unit_power,
 )
@@ -398,6 +399,9 @@ def api_unit_ota_update(request: HttpRequest, slug: str) -> HttpResponse:
 def api_ota_update_all(request: HttpRequest) -> HttpResponse:
     """Push the local `rpi_agent/*.py` code Over-The-Air (OTA) to all enabled Raspberry Pi Zero 2 W nodes.
 
+    The agents are sent the code at once (`push_units_ota_update`); the results are stored here, in this
+    request's thread.
+
     Args:
         request: Incoming POST request.
 
@@ -408,11 +412,8 @@ def api_ota_update_all(request: HttpRequest) -> HttpResponse:
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST"])
     units: list[ACUnit] = list(ACUnit.objects.filter(enabled=True))
-    results: Dict[str, Any] = {}
-    # One unit after another, 5 s per connect and per read: six to ten powered-off Pis can take this request past
-    # Gunicorn's 30 s worker timeout. Not yet parallel like the refresh (`fetch_units_state`).
+    results: Dict[str, Dict[str, Any]] = push_units_ota_update(units, restart=True)
     for unit in units:
-        results[unit.slug] = push_unit_ota_update(unit, restart=True)
         unit.refresh_from_db()
 
     failed: list[str] = [slug for slug, res in results.items() if not res.get("ok", False)]

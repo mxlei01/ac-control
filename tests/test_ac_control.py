@@ -379,9 +379,11 @@ class PackageAndHomeDiscoveryTests(TestCase):
             launch_args: list[str] = json.loads(result.stdout.splitlines()[-1])
             self.assertEqual(launch_args[launch_args.index("--bind") + 1], "localhost:8123")
             self.assertEqual(launch_args[launch_args.index("--timeout") + 1], "45")
-            # The single-worker, single-thread SQLite guarantee and no runtime control socket.
+            # The single worker SQLite needs, and no runtime control socket. The threads only wait for clients: the
+            # application handles one request at a time (tests/test_webui_wsgi.py).
             self.assertEqual(launch_args[launch_args.index("--workers") + 1], "1")
-            self.assertEqual(launch_args[launch_args.index("--threads") + 1], "1")
+            self.assertEqual(launch_args[launch_args.index("--threads") + 1], "8")
+            self.assertEqual(launch_args[launch_args.index("--worker-class") + 1], "gthread")
             self.assertIn("--no-control-socket", launch_args)
 
     def test_explicit_home_env_beats_cwd_with_units_yaml(self) -> None:

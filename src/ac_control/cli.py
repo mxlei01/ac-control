@@ -74,8 +74,8 @@ def webui_main(argv: Optional[list[str]] = None) -> None:
         "--timeout",
         type=int,
         help=(
-            "Gunicorn worker timeout in seconds (default: WEBUI_TIMEOUT env var or 30). Keep it at 30 or more: "
-            "Refresh Status and Sync may take up to 25 s with 17 or more units."
+            "Gunicorn worker timeout in seconds (default: WEBUI_TIMEOUT env var or 30): how long the worker process "
+            "may hang before Gunicorn replaces it. It does not end a request that takes long."
         ),
     )
     parser.add_argument(
@@ -86,7 +86,7 @@ def webui_main(argv: Optional[list[str]] = None) -> None:
     parser.add_argument(
         "--dev",
         action="store_true",
-        help="Run Django's single-threaded dev server (--noreload) with DEBUG=true.",
+        help="Run Django's dev server (--noreload) with DEBUG=true.",
     )
     parser.add_argument(
         "--skip-migrate",
@@ -135,8 +135,7 @@ def webui_main(argv: Optional[list[str]] = None) -> None:
                     "import os, sys; "
                     f"os.environ.setdefault('DJANGO_SETTINGS_MODULE', '{SETTINGS_MODULE}'); "
                     "from django.core.management import execute_from_command_line; "
-                    "execute_from_command_line(['ac-control-manage', 'runserver', sys.argv[1], "
-                    "'--noreload', '--nothreading'])"
+                    "execute_from_command_line(['ac-control-manage', 'runserver', sys.argv[1], '--noreload'])"
                 ),
                 bind,
             ],
@@ -154,8 +153,12 @@ def webui_main(argv: Optional[list[str]] = None) -> None:
             bind,
             "--workers",
             "1",
+            # The threads wait for clients, so a connection that sends nothing (browsers open spare ones) holds up
+            # nobody else. The application itself handles one request at a time (`webui.wsgi.OneRequestAtATime`).
+            "--worker-class",
+            "gthread",
             "--threads",
-            "1",
+            "8",
             "--timeout",
             timeout,
             "--access-logfile",

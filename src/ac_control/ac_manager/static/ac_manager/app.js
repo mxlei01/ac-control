@@ -12,7 +12,7 @@
   const MIN_POLL_SECONDS = 5;
   const DEFAULT_POLL_SECONDS = 15;
   const TICK_MS = 1000;
-  // Above Gunicorn's 30 s worker timeout, so only a request the server will never answer is abandoned.
+  // Above the 25 s that the longest refresh or OTA push takes, so only a request the server will not answer is abandoned.
   const REQUEST_DEADLINE_SECONDS = 40;
   const BUSY_LABELS = {
     toggle: "Switching…",
@@ -21,7 +21,7 @@
     temp: "Sending…",
   };
   const ACTION_NAMES = {
-    toggle: "Power toggle",
+    toggle: "Power change",
     ota: "OTA push",
     update: "Setting change",
     temp: "Temperature change",
@@ -57,20 +57,22 @@
 
   function formatTemp(celsius) {
     if (displayUnit === "F") {
-      // Whole degrees, as Fahrenheit remotes show them; the unit itself works in 0.5 °C steps.
+      // Whole degrees, as Fahrenheit remotes show them; the unit itself works in steps of 0.5 or 1 °C.
       return `${Math.round(toFahrenheit(celsius))}°F`;
     }
     return `${Number(celsius).toFixed(1)}°C`;
   }
 
-  function stepTarget(celsius, direction) {
+  function stepTarget(celsius, direction, step) {
     let next;
     if (displayUnit === "F") {
-      // Step one whole °F from the rounded value on screen, then snap to the unit's 0.5 °C grid.
+      // Step one whole °F from the rounded value on screen, then snap to the unit's own steps.
       const fahrenheit = Math.round(toFahrenheit(celsius)) + direction;
-      next = Math.round(((fahrenheit - 32) * 5 / 9) * 2) / 2;
+      next = Math.round(((fahrenheit - 32) * 5 / 9) / step) * step;
+      // One °F is less than a 1 °C step and can round back to the same setpoint: a tap moves one step at least.
+      if ((next - celsius) * direction <= 0) next = Number(celsius) + direction * step;
     } else {
-      next = Number(celsius) + direction * 0.5;
+      next = Number(celsius) + direction * step;
     }
     return Math.max(TEMP_MIN_C, Math.min(TEMP_MAX_C, next));
   }
@@ -279,11 +281,11 @@
         ? `<div class="unit-error">${escapeHtml(u.last_error)}</div>`
         : "";
       const busyText = BUSY_LABELS[busy] || (globalBusy === "ota-all" ? "Waiting for OTA Update All…" : "Working…");
-      const busyRow = locked
-        ? `<div class="unit-busy">${escapeHtml(busyText)}</div>`
-        : "";
+      // Always there: if the line came and went, every control below it would move away between two taps.
+      const busyRow = `<div class="unit-busy">${locked ? escapeHtml(busyText) : "&nbsp;"}</div>`;
+      // Both words fit beside the setpoint on a 390 px phone. A longer one wraps and moves the controls below it.
       const compressorRow = u.is_online && (u.cn105_connected || u.mock_mode)
-        ? `<div class="unit-meta">Compressor: ${u.operating ? "running" : "idle"}</div>`
+        ? `<div class="unit-meta">Compressor: ${u.operating ? "on" : "idle"}</div>`
         : "";
       // The agent sends an empty wide vane for a unit whose settings reply does not carry one: no chip is lit.
       const wideVaneNote = u.wide_vane === ""
@@ -524,7 +526,9 @@
       } else if (ota.restarting === false && ota.restart_skipped_reason) {
         restart = ` Restart skipped: ${ota.restart_skipped_reason}.`;
       }
-      showNotice(`${unitLabel(slug)}: OTA pushed (version ${ota.new_version || "unknown"}).${restart}`, "info");
+      // An agent that already has every file as sent lists none as updated.
+      const known = Array.isArray(ota.updated_files) && !ota.updated_files.length ? ", already installed" : "";
+      showNotice(`${unitLabel(slug)}: OTA pushed (version ${ota.new_version || "unknown"}${known}).${restart}`, "info");
       return;
     }
     if (noticeSource === "action") clearNotice();
@@ -570,13 +574,28 @@
     if (!unit || !Number.isFinite(direction) || direction === 0 || otaPending(slug)) return;
     // Taps add up from the value already requested, so quick taps are not lost to the round trip.
     const base = pendingTemp.has(slug) ? pendingTemp.get(slug) : unit.target_temp;
-    pendingTemp.set(slug, stepTarget(base, Math.sign(direction)));
+    const step = unit.target_temp_step === 1 ? 1 : 0.5;
+    pendingTemp.set(slug, stepTarget(base, Math.sign(direction), step));
     if (busyUnits.has(slug)) {
       renderUnits(currentData.units);
       return;
     }
     flushPendingTemp(slug);
   }
+
+  // Every change redraws the cards. A mouse press that spans a redraw ends on a new copy of its button, for which the
+  // browser makes no click, so make it here. A touch needs no help: its click comes only when the finger lifts.
+  let pressedButton = null;
+  document.getElementById("units-grid").addEventListener("pointerdown", (e) => {
+    pressedButton = e.pointerType === "mouse" && e.button === 0 ? e.target.closest("button") : null;
+  });
+  document.getElementById("units-grid").addEventListener("pointerup", (e) => {
+    const began = pressedButton;
+    const ended = e.target.closest("button");
+    pressedButton = null;
+    // Only for the same button in the same state: a POWER button may offer the opposite by now.
+    if (began && ended && !began.isConnected && began.outerHTML === ended.outerHTML) ended.click();
+  });
 
   document.getElementById("units-grid").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
@@ -596,7 +615,9 @@
     if (busyUnits.has(slug) || globalBusy === "ota-all" || btn.getAttribute("aria-disabled") === "true") return;
 
     if (action === "toggle") {
-      runUnitAction(slug, "toggle", "toggle", null);
+      // Ask for the state the button offers, not for "the other one": the unit may have changed since the card did.
+      const power = btn.getAttribute("aria-pressed") === "true" ? "OFF" : "ON";
+      runUnitAction(slug, "toggle", "update", { power });
       return;
     }
 

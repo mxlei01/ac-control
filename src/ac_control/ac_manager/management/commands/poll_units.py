@@ -20,9 +20,7 @@ class Command(BaseCommand):
         """Execute the unit status polling command.
 
         The agents are asked at once (`fetch_units_state`); the results are stored and printed in the
-        units' order. The results are printed by the poll's deadline, but the command exits only once
-        every call it started has ended: an agent that stays silent or sends its reply a byte at a time
-        can keep it running after its last line.
+        units' order, all by the poll's deadline.
 
         Args:
             *args: Positional arguments.
