@@ -16,6 +16,8 @@ give it a unit that acknowledges a command but keeps reporting its old settings,
 Neither unit reports its wide vane (data byte 10 of its settings reply is 0x00). The quiet-readings tests give
 it a unit that answers the settings and commands but not always the room-temperature or compressor-status request,
 and that may answer a command with response code 0xFF.
+The dashboard-button tests run the page's app.js under node for the click and send what it posts on to the agent; one
+of their units reports whole degrees only.
 The agent's CN105 pacing (frames 1 s apart, 2 s after opening the port) runs on a fake clock, so
 no test sleeps for it.
 """
@@ -30,6 +32,7 @@ import sys
 import tempfile
 import threading
 import time
+import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -44,6 +47,7 @@ from ac_control.ac_manager.config_loader import sync_from_home_config
 from ac_control.ac_manager.models import ACUnit, CommandLog
 from ac_control.rpi_agent.ota import compute_agent_version
 from ac_control.rpi_agent.server import create_server
+from tests.test_webui_dashboard import NODE, NODE_REQUIRED, run_dashboard_script
 
 EXAMPLE_HOME: Path = Path(__file__).resolve().parents[1] / "examples" / "ac-control-home"
 SLUG: str = "living-room"
@@ -330,6 +334,41 @@ class QuietReadingsSerial(SilentSerial):
         return chunk
 
 
+class WholeDegreeSerial(ReadBackLostSerial):
+    """UART whose indoor unit keeps its setpoint in the one-byte form and drops the half-degree bit of a SET."""
+
+    def __init__(self, frames: list[bytes], **kwargs: Any) -> None:
+        """Start with the unit OFF in COOL at 22 C.
+
+        Args:
+            frames: List that receives every frame the agent writes.
+            **kwargs: pyserial `Serial` options.
+
+        """
+        super().__init__(frames, **kwargs)
+        self.setpoint: int = 31 - 22
+
+    def write(self, data: bytes) -> int:
+        """Record a frame and queue the unit's reply to it.
+
+        Args:
+            data: Frame bytes.
+
+        Returns:
+            Number of bytes written.
+
+        """
+        if data[1] == 0x42 and data[5] == 0x02:
+            payload: bytearray = bytearray(16)
+            payload[0], payload[4], payload[5] = 0x02, 0x03, self.setpoint
+            self.frames.append(bytes(data))
+            self.rx += cn105_frame(0x62, bytes(payload))
+            return len(data)
+        if data[1] == 0x41 and data[5 + 1] & 0x04:
+            self.setpoint = data[5 + 5] & 0x0F
+        return super().write(data)
+
+
 @override_settings(AC_CONTROL_HOME=EXAMPLE_HOME)
 class AgentEndToEndTestBase(TestCase):
     """Start a real agent for the living-room unit and disable the other example unit."""
@@ -424,6 +463,38 @@ class AgentEndToEndTestBase(TestCase):
         overview: Dict[str, Any] = self.client.get("/api/overview?refresh=1").json()
         return next(u for u in overview["units"] if u["slug"] == SLUG)
 
+    def click_on_the_card(self, match: Dict[str, str], text: Optional[str] = None) -> Dict[str, Any]:
+        """Click one button of the card as the page shows it now, and send on what app.js posts.
+
+        Args:
+            match: The button's `data-` attributes besides the slug.
+            text: The button's text, where the attributes fit several.
+
+        Returns:
+            `label` (the button's text before the click), `body` (what app.js posted) and `reply` (the WebUI's).
+
+        """
+        page: str = self.client.get("/").content.decode("utf-8")
+        overview: Dict[str, Any] = self.client.get("/api/overview").json()
+        report: Dict[str, Any] = run_dashboard_script(
+            page,
+            overview,
+            """
+            async function scenario(h) {
+              await h.start();
+              const [match, text] = %s;
+              const button = h.button(match, text === null ? undefined : text);
+              const label = h.text(button.html);
+              button.click(); await h.flush();
+              return { label, posts: h.posts().map((r) => [r.url, r.body]) };
+            }
+            """
+            % json.dumps([{"slug": SLUG, **match}, text]),
+        )["result"]
+        ((path, body),) = report["posts"]
+        reply: Dict[str, Any] = self.post(path, json.loads(body) if body else None)
+        return {"label": report["label"], "body": body, "reply": reply}
+
     def raw_agent_post(self, path: str, body: bytes, headers: Dict[str, str]) -> tuple[int, Dict[str, Any]]:
         """POST straight to the agent, bypassing the WebUI client.
 
@@ -497,6 +568,40 @@ class RealAgentEndToEndTests(AgentEndToEndTestBase):
         self.assertEqual(self.runtime.cn105.state.power, "OFF")
         self.assertEqual(toggled["unit"]["power"], "OFF")
         self.assertEqual(CommandLog.objects.get(source="webui").summary, "Toggled power -> OFF")
+
+    @unittest.skipIf(NODE is None and not NODE_REQUIRED, "node is not installed")
+    def test_the_power_button_gives_the_state_the_user_asked_for(self) -> None:
+        """The remote control switched the unit behind the WebUI's back; the button does what the card offers."""
+        for shown, actual, label, wanted in (
+            ("OFF", "ON", "POWER OFF", "ON"),
+            ("ON", "OFF", "POWER ON", "OFF"),
+            ("OFF", "OFF", "POWER OFF", "ON"),
+            ("ON", "ON", "POWER ON", "OFF"),
+        ):
+            with self.subTest(shown=shown, actual=actual):
+                ACUnit.objects.filter(pk=self.unit.pk).update(power=shown)
+                self.runtime.cn105.apply_settings(power=actual)
+                click: Dict[str, Any] = self.click_on_the_card({"action": "toggle"})
+                self.assertEqual(click["label"], label)
+                self.assertTrue(click["reply"]["ok"], click)
+                self.assertEqual(self.runtime.cn105.state.power, wanted)
+                self.assertEqual(click["reply"]["unit"]["power"], wanted)
+
+    def test_a_second_push_of_the_same_code_keeps_the_version_before_it(self) -> None:
+        """The WebUI's log and `push_ota` say that the files were installed already; `.ota-prev/` is left alone."""
+        (self.ota_dir / "server.py").write_text("VERSION = 0\n", encoding="utf-8")
+        self.assertTrue(self.post(f"/api/units/{SLUG}/ota-update")["ok"])
+        previous: Path = self.ota_dir / ".ota-prev" / "server.py"
+        self.assertEqual(previous.read_text(encoding="utf-8"), "VERSION = 0\n")
+
+        result = self.post(f"/api/units/{SLUG}/ota-update")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["ota"]["updated_files"], [])
+        self.assertIn("(6 files, already installed -> version ", CommandLog.objects.latest("id").summary)
+        out = io.StringIO()
+        call_command("push_ota", unit=SLUG, stdout=out)
+        self.assertRegex(out.getvalue(), r"OTA update OK -> version [0-9a-f]{12} already installed \(127\.0\.0\.1:")
+        self.assertEqual(previous.read_text(encoding="utf-8"), "VERSION = 0\n")
 
     def test_ota_push_installs_the_bundle_in_the_target_directory(self) -> None:
         """The bundle lands in the temporary OTA directory and the unit records the new version."""
@@ -673,6 +778,35 @@ class SilentIndoorUnitEndToEndTests(AgentEndToEndTestBase):
         # Without a handshake reply no SET (0x41) or info request (0x42) frame is ever sent.
         self.assertTrue(self.frames)
         self.assertEqual({frame[:2] for frame in self.frames}, {b"\xfc\x5a"})
+
+
+@unittest.skipIf(NODE is None and not NODE_REQUIRED, "node is not installed")
+class WholeDegreeEndToEndTests(AgentEndToEndTestBase):
+    """The indoor unit reports and keeps whole degrees only."""
+
+    mock_agent = False
+
+    def install_fakes(self) -> None:
+        """Give the agent a serial port whose unit keeps whole degrees."""
+        self.frames: list[bytes] = []
+        serial_module: SimpleNamespace = SimpleNamespace(
+            Serial=functools.partial(WholeDegreeSerial, self.frames),
+            EIGHTBITS=8,
+            PARITY_EVEN="E",
+            STOPBITS_ONE=1,
+        )
+        self.swap_module("serial", serial_module)
+
+    def test_every_tap_moves_the_setpoint_and_is_confirmed(self) -> None:
+        """The agent reports a step of 1 C, so + and - ask for whole degrees that the unit then shows."""
+        unit = self.refresh()
+        self.assertEqual((unit["target_temp"], unit["target_temp_step"]), (22.0, 1.0))
+        for sign, expected in (("+", 23.0), ("+", 24.0), ("-", 23.0)):
+            with self.subTest(sign=sign, expected=expected):
+                click: Dict[str, Any] = self.click_on_the_card({"action": "temp-step"}, sign)
+                self.assertTrue(click["reply"]["ok"], click)
+                self.assertEqual(click["reply"]["unit"]["target_temp"], expected)
+                self.assertEqual(self.runtime.cn105.state.target_temp, expected)
 
 
 class ReadBackLostEndToEndTests(AgentEndToEndTestBase):

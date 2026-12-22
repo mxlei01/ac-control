@@ -146,6 +146,34 @@ class InstallTests(OTATestCase):
         self.assertEqual(read_tree(self.target / OTA_BACKUP_DIRNAME), V1)
         self.assert_no_temporary_files()
 
+    def test_an_installed_bundle_pushed_again_keeps_the_version_before_it(self) -> None:
+        """A second push of the same files writes nothing, so `.ota-prev/` still holds V1; the restart follows."""
+        apply_ota_bundle(V1, target_dir=self.target)
+        apply_ota_bundle(V2, target_dir=self.target)
+        version: str = compute_agent_version(self.target)
+        inodes: List[int] = [(self.target / name).stat().st_ino for name in sorted(V2)]
+        result: Dict[str, Any] = apply_ota_bundle(V2, target_dir=self.target, restart=True)
+        self.assertEqual(
+            result,
+            {
+                "ok": True,
+                "updated_files": [],
+                "previous_version": version,
+                "new_version": version,
+                "restarting": True,
+                "restart_skipped_reason": "",
+            },
+        )
+        self.restart_mock.assert_called_once()
+        self.assertEqual(read_tree(self.target / OTA_BACKUP_DIRNAME), V1)
+        self.assertEqual([(self.target / name).stat().st_ino for name in sorted(V2)], inodes)
+        self.assert_no_temporary_files()
+
+        # One file that differs by a single byte makes it an update again.
+        (self.target / "server.py").write_text(V2["server.py"] + "\n", encoding="utf-8")
+        self.assertEqual(apply_ota_bundle(V2, target_dir=self.target)["updated_files"], sorted(V2))
+        self.assertEqual(read_tree(self.target), V2)
+
     def test_backup_and_temporary_files_do_not_change_the_version(self) -> None:
         """`.ota-prev/` and stray temporary files are not part of the agent version hash."""
         apply_ota_bundle(V1, target_dir=self.target)

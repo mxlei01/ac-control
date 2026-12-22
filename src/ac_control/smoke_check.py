@@ -9,6 +9,9 @@ import time
 import urllib.request
 from typing import Any, Dict
 
+# The WebUI is on this host or the home network: ignore `http_proxy` and the like.
+_OPENER: urllib.request.OpenerDirector = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 
 def wait_and_run_smoke_check(base_url: str, attempts: int = 15, delay_seconds: float = 2.0) -> None:
     """Retry the smoke check while Gunicorn finishes booting after a `systemctl restart`.
@@ -44,17 +47,17 @@ def run_smoke_check(base_url: str) -> None:
 
     """
     root: str = base_url.rstrip("/")
-    with urllib.request.urlopen(f"{root}/", timeout=10) as resp:  # nosec B310
+    with _OPENER.open(f"{root}/", timeout=10) as resp:
         html: str = resp.read().decode("utf-8")
         if resp.status != 200 or "Mitsubishi CN105" not in html:
             raise RuntimeError(f"Dashboard check failed: status={resp.status}")
 
     # WhiteNoise must serve static files because Gunicorn runs with DJANGO_DEBUG=false
-    with urllib.request.urlopen(f"{root}/static/ac_manager/app.js", timeout=10) as resp:  # nosec B310
+    with _OPENER.open(f"{root}/static/ac_manager/app.js", timeout=10) as resp:
         if resp.status != 200:
             raise RuntimeError(f"Static asset check failed: status={resp.status}")
 
-    with urllib.request.urlopen(f"{root}/api/overview", timeout=10) as resp:  # nosec B310
+    with _OPENER.open(f"{root}/api/overview", timeout=10) as resp:
         payload: Dict[str, Any] = json.loads(resp.read().decode("utf-8"))
         if resp.status != 200 or "units" not in payload or "meta" not in payload:
             raise RuntimeError(f"Overview API check failed: status={resp.status}")

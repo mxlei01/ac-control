@@ -9,6 +9,8 @@ from typing import Any, Dict
 
 from django.db import models
 
+DEFAULT_TARGET_TEMP_STEP: float = 0.5
+
 
 class ACUnit(models.Model):
     """Represents a Mitsubishi Electric AC unit controlled via a Raspberry Pi Zero 2 W node."""
@@ -27,6 +29,9 @@ class ACUnit(models.Model):
     power = models.CharField(max_length=8, default="OFF")
     mode = models.CharField(max_length=16, default="COOL")
     target_temp = models.FloatField(default=22.0)
+    # Setpoint step in C the indoor unit can hold (0.5 or 1.0), as its agent reports it. The database default lets
+    # an older version, which does not know the column, go on adding units.
+    target_temp_step = models.FloatField(default=DEFAULT_TARGET_TEMP_STEP, db_default=DEFAULT_TARGET_TEMP_STEP)
     room_temp = models.FloatField(default=24.0)
     fan_speed = models.CharField(max_length=16, default="AUTO")
     vane = models.CharField(max_length=16, default="AUTO")
@@ -104,6 +109,7 @@ class ACUnit(models.Model):
             "mode": self.mode,
             "target_temp": self.target_temp,
             "target_temp_f": self.target_temp_f,
+            "target_temp_step": self.target_temp_step,
             "room_temp": self.room_temp,
             "room_temp_f": self.room_temp_f,
             "fan_speed": self.fan_speed,

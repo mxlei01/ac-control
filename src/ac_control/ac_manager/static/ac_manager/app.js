@@ -12,7 +12,7 @@
   const MIN_POLL_SECONDS = 5;
   const DEFAULT_POLL_SECONDS = 15;
   const TICK_MS = 1000;
-  // Above Gunicorn's 30 s worker timeout, so only a request the server will never answer is abandoned.
+  // Above the 25 s that the longest refresh or OTA push takes, so only a request the server will not answer is abandoned.
   const REQUEST_DEADLINE_SECONDS = 40;
   const BUSY_LABELS = {
     toggle: "Switching…",
@@ -21,7 +21,7 @@
     temp: "Sending…",
   };
   const ACTION_NAMES = {
-    toggle: "Power toggle",
+    toggle: "Power change",
     ota: "OTA push",
     update: "Setting change",
     temp: "Temperature change",
@@ -57,20 +57,22 @@
 
   function formatTemp(celsius) {
     if (displayUnit === "F") {
-      // Whole degrees, as Fahrenheit remotes show them; the unit itself works in 0.5 °C steps.
+      // Whole degrees, as Fahrenheit remotes show them; the unit itself works in steps of 0.5 or 1 °C.
       return `${Math.round(toFahrenheit(celsius))}°F`;
     }
     return `${Number(celsius).toFixed(1)}°C`;
   }
 
-  function stepTarget(celsius, direction) {
+  function stepTarget(celsius, direction, step) {
     let next;
     if (displayUnit === "F") {
-      // Step one whole °F from the rounded value on screen, then snap to the unit's 0.5 °C grid.
+      // Step one whole °F from the rounded value on screen, then snap to the unit's own steps.
       const fahrenheit = Math.round(toFahrenheit(celsius)) + direction;
-      next = Math.round(((fahrenheit - 32) * 5 / 9) * 2) / 2;
+      next = Math.round(((fahrenheit - 32) * 5 / 9) / step) * step;
+      // One °F is less than a 1 °C step and can round back to the same setpoint: a tap moves one step at least.
+      if ((next - celsius) * direction <= 0) next = Number(celsius) + direction * step;
     } else {
-      next = Number(celsius) + direction * 0.5;
+      next = Number(celsius) + direction * step;
     }
     return Math.max(TEMP_MIN_C, Math.min(TEMP_MAX_C, next));
   }
@@ -524,7 +526,9 @@
       } else if (ota.restarting === false && ota.restart_skipped_reason) {
         restart = ` Restart skipped: ${ota.restart_skipped_reason}.`;
       }
-      showNotice(`${unitLabel(slug)}: OTA pushed (version ${ota.new_version || "unknown"}).${restart}`, "info");
+      // An agent that already has every file as sent lists none as updated.
+      const known = Array.isArray(ota.updated_files) && !ota.updated_files.length ? ", already installed" : "";
+      showNotice(`${unitLabel(slug)}: OTA pushed (version ${ota.new_version || "unknown"}${known}).${restart}`, "info");
       return;
     }
     if (noticeSource === "action") clearNotice();
@@ -570,7 +574,8 @@
     if (!unit || !Number.isFinite(direction) || direction === 0 || otaPending(slug)) return;
     // Taps add up from the value already requested, so quick taps are not lost to the round trip.
     const base = pendingTemp.has(slug) ? pendingTemp.get(slug) : unit.target_temp;
-    pendingTemp.set(slug, stepTarget(base, Math.sign(direction)));
+    const step = unit.target_temp_step === 1 ? 1 : 0.5;
+    pendingTemp.set(slug, stepTarget(base, Math.sign(direction), step));
     if (busyUnits.has(slug)) {
       renderUnits(currentData.units);
       return;
@@ -596,7 +601,9 @@
     if (busyUnits.has(slug) || globalBusy === "ota-all" || btn.getAttribute("aria-disabled") === "true") return;
 
     if (action === "toggle") {
-      runUnitAction(slug, "toggle", "toggle", null);
+      // Ask for the state the button offers, not for "the other one": the unit may have changed since the card did.
+      const power = btn.getAttribute("aria-pressed") === "true" ? "OFF" : "ON";
+      runUnitAction(slug, "toggle", "update", { power });
       return;
     }
 

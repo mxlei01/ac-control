@@ -32,7 +32,8 @@ confirm), because it was most likely applied.
 `state.unanswered` lists the readings (`room_temp`, `operating`) whose value is not the unit's answer
 to the agent's most recent request for it: both from start-up until a refresh gets their answers, and
 any whose request then gets no valid reply (the link stays up for them and they keep their last
-values); it is empty in mock mode, where the simulator supplies both. The serial
+values); it is empty in mock mode, where the simulator supplies both. `state.target_temp_step` is the
+setpoint step in degrees C that the unit's last settings reply shows it can hold, 0.5 or 1.0. The serial
 speed is 2400 baud unless the agent is started with `--baud 9600` (or `RPI_AGENT_BAUD=9600`);
 `GET /api/health` reports it as `baudrate`.
 

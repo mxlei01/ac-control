@@ -11,7 +11,10 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from email.message import Message
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict
 from unittest.mock import MagicMock, patch
@@ -21,10 +24,13 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db.backends.utils import CursorWrapper
 from django.test import Client, TestCase, override_settings
+from django.utils import timezone
 
 from ac_control.ac_manager import client as agent_client
 from ac_control.ac_manager.config_loader import sync_from_home_config
 from ac_control.ac_manager.models import ACUnit, CommandLog
+from ac_control.rpi_agent.server import AgentRuntime
+from ac_control.smoke_check import run_smoke_check
 
 EXAMPLE_HOME: Path = Path(__file__).resolve().parents[1] / "examples" / "ac-control-home"
 OTHER_ORIGIN: str = "https://other-origin.example"
@@ -379,7 +385,7 @@ class SimulatorFallbackTests(WebUIApiTestBase):
         """Timeouts, bad replies and resets are reported, never simulated."""
         failures: list[tuple[BaseException, str]] = [
             (TimeoutError("timed out"), "sent no reply within 9 s"),
-            (URLError(TimeoutError("timed out")), "connection timed out after 9 s"),
+            (URLError(TimeoutError("timed out")), "connection timed out after 4 s"),
             (json.JSONDecodeError("Expecting value", "<html>", 0), "Invalid reply"),
             (URLError(ConnectionResetError("reset")), "Unreachable"),
         ]
@@ -1066,6 +1072,469 @@ class ParallelPollTests(WebUIApiTestBase):
             self.assertTrue(unit.is_online, unit.slug)
             self.assertIn("is reachable, but the indoor unit's CN105 link is down", unit.last_error)
         self.assertEqual(set(self.query_threads), {self.main_thread})
+
+
+class ParallelOtaTests(WebUIApiTestBase):
+    """OTA Update All sends the bundle to every agent at once and stores the results in the request's thread."""
+
+    def setUp(self) -> None:
+        """Replace the example units by eight others and record the thread of every SQL statement."""
+        super().setUp()
+        ACUnit.objects.update(enabled=False)
+        self.slugs: list[str] = [f"room-{index}" for index in range(8)]
+        for index, slug in enumerate(self.slugs):
+            ACUnit.objects.create(slug=slug, name=slug, host="192.0.2.8", port=9400 + index)
+        self.query_threads: list[int] = []
+        real_execute: Callable[..., Any] = CursorWrapper.execute
+
+        def execute(wrapper: CursorWrapper, sql: str, params: Any = None) -> Any:
+            """Record the thread, then run the statement.
+
+            Args:
+                wrapper: Django's cursor wrapper.
+                sql: SQL text.
+                params: Statement parameters.
+
+            Returns:
+                What Django's own `execute` returns.
+
+            """
+            self.query_threads.append(threading.get_ident())
+            return real_execute(wrapper, sql, params)
+
+        self.enterContext(patch.object(CursorWrapper, "execute", execute))
+
+    def test_eight_agents_that_never_answer_all_get_a_result_by_the_deadline(self) -> None:
+        """The push ends at its deadline (connect and read time, 0.3 s each here, plus 1 s) and names all eight."""
+        release: threading.Event = threading.Event()
+        self.addCleanup(release.set)
+        asked: list[str] = []
+
+        def agent(method: str, url: str, payload: Any = None, timeout: float = 0.0) -> Dict[str, Any]:
+            """Hang until the test is over.
+
+            Args:
+                method: HTTP verb.
+                url: Requested URL.
+                payload: Request body (unused).
+                timeout: Socket timeout (unused).
+
+            Returns:
+                An empty reply, far too late.
+
+            """
+            asked.append(f"{method} {url}")
+            release.wait(20.0)
+            return {}
+
+        self.enterContext(patch.object(agent_client, "OTA_TIMEOUT_SECONDS", 0.3))
+        started: float = time.monotonic()
+        with patch.object(agent_client, "_http_json", agent):
+            body: Dict[str, Any] = self.client.post("/api/ota-update-all").json()
+        took: float = time.monotonic() - started
+        self.assertLess(took, 6.0, "the push waited for the agents one after another")
+        self.assertEqual(sorted(asked), [f"POST http://192.0.2.8:{port}/api/ota/update" for port in range(9400, 9408)])
+        self.assertFalse(body["ok"])
+        self.assertEqual(list(body["results"]), self.slugs)
+        self.assertEqual(
+            body["error"],
+            "OTA update failed for: room-0, room-1, room-2, room-3, room-4, room-5, room-6, room-7",
+        )
+        for index, (slug, unit) in enumerate(zip(self.slugs, body["units"])):
+            reason: str = (
+                f"OTA update failed: Timed out at 192.0.2.8:{9400 + index}: no complete reply within the OTA "
+                "update's 1.6 s deadline"
+            )
+            self.assertEqual(body["results"][slug], {"ok": False, "error": reason})
+            self.assertEqual((unit["slug"], unit["is_online"], unit["last_error"]), (slug, False, reason))
+        self.assertEqual(CommandLog.objects.filter(source="ota", success=False).count(), 8)
+        self.assertEqual(set(self.query_threads), {threading.get_ident()})
+
+    def test_answers_are_stored_in_the_units_order_with_each_agents_own_reason(self) -> None:
+        """All eight are asked at once; one refuses the bundle, one is off, one had the files, the rest restart."""
+        together: threading.Barrier = threading.Barrier(8, timeout=20.0)
+        payloads: list[Any] = []
+
+        def agent(method: str, url: str, payload: Any = None, timeout: float = 0.0) -> Dict[str, Any]:
+            """Answer once all eight agents are being asked.
+
+            Args:
+                method: HTTP verb.
+                url: Requested URL.
+                payload: The bundle.
+                timeout: Socket timeout the WebUI gave.
+
+            Returns:
+                The agent's OTA reply.
+
+            """
+            together.wait()
+            payloads.append((payload["restart"], sorted(payload["files"]), timeout))
+            if ":9401/" in url:
+                http_error(400, {"ok": False, "error": "Syntax error in server.py"})(method, url)
+            if ":9402/" in url:
+                raise URLError(TimeoutError("timed out"))
+            files: list[str] = [] if ":9403/" in url else ["server.py"]
+            return {"ok": True, "new_version": "feedface0000", "updated_files": files, "restarting": True}
+
+        with patch.object(agent_client, "_http_json", agent):
+            body: Dict[str, Any] = self.client.post("/api/ota-update-all").json()
+        self.assertEqual(list(body["results"]), self.slugs)
+        self.assertEqual(body["error"], "OTA update failed for: room-1, room-2")
+        self.assertIn("answered HTTP 400: Syntax error in server.py", body["results"]["room-1"]["error"])
+        self.assertIn("connection timed out after 4 s", body["results"]["room-2"]["error"])
+        self.assertEqual([unit["is_online"] for unit in body["units"]], [True, True, False, *[True] * 5])
+        self.assertEqual(body["units"][7]["agent_version"], "feedface0000")
+        bundled: list[str] = ["__init__.py", "__main__.py", "cn105.py", "gpio_controller.py", "ota.py", "server.py"]
+        self.assertEqual(payloads, [(True, bundled, 5.0)] * 8)
+        logs: list[str] = list(CommandLog.objects.order_by("id").values_list("unit__slug", flat=True))
+        self.assertEqual(logs, self.slugs)
+        self.assertEqual(
+            CommandLog.objects.get(unit__slug="room-3").summary,
+            "OTA update pushed (6 files, already installed -> version feedface0000); agent restarting",
+        )
+        self.assertEqual(
+            CommandLog.objects.get(unit__slug="room-4").summary,
+            "OTA update pushed (6 files -> version feedface0000); agent restarting",
+        )
+        self.assertEqual(set(self.query_threads), {threading.get_ident()})
+
+
+class RowChangedWhileWaitingTests(WebUIApiTestBase):
+    """What another process stores on a unit while an agent call waits is not overwritten by the old copy."""
+
+    CONFIG: Dict[str, Any] = {
+        "enabled": False,
+        "host": "192.0.2.77",
+        "port": 9077,
+        "name": "Renamed",
+        "room": "Attic",
+        "model_name": "Other model",
+        "serial_port": "/dev/ttyAMA0",
+        "led_gpio": 27,
+    }
+
+    def agent(self, changes: Dict[str, Any], reply: Any) -> Callable[..., Any]:
+        """Return a stand-in agent that changes the unit's row before it answers.
+
+        Args:
+            changes: Columns another process writes meanwhile.
+            reply: The agent's reply, or an exception to raise.
+
+        Returns:
+            Replacement for `_http_json`.
+
+        """
+
+        def _answer(*args: Any, **kwargs: Any) -> Any:
+            """Change the row, then answer or fail.
+
+            Args:
+                *args: Ignored positional arguments.
+                **kwargs: Ignored keyword arguments.
+
+            Returns:
+                The reply.
+
+            """
+            ACUnit.objects.filter(slug=self.slug).update(**changes)
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply
+
+        return _answer
+
+    def row(self, *names: str) -> Dict[str, Any]:
+        """Return columns of the unit's row.
+
+        Args:
+            *names: Column names.
+
+        Returns:
+            Name -> stored value.
+
+        """
+        return ACUnit.objects.values(*names).get(slug=self.slug)
+
+    def test_configuration_changed_while_a_call_waits_survives(self) -> None:
+        """Host, port, enabled and the other units.yaml columns stay as the config sync left them."""
+        calls: Dict[str, Callable[[ACUnit], Any]] = {
+            "command": lambda unit: agent_client.send_unit_command(unit, {"power": "ON"}),
+            "toggle": agent_client.toggle_unit_power,
+            "poll": agent_client.fetch_unit_state,
+            "push": agent_client.push_unit_ota_update,
+        }
+        original: Dict[str, Any] = self.row(*self.CONFIG)
+        # An answer, and a refused connection after which the local simulator stands in.
+        for reply in (agent_payload(), ConnectionRefusedError()):
+            for name, call in calls.items():
+                with self.subTest(call=name, reply=repr(reply)[:30]):
+                    ACUnit.objects.filter(slug=self.slug).update(**original)
+                    unit: ACUnit = ACUnit.objects.get(slug=self.slug)
+                    with patch.object(agent_client, "_http_json", self.agent(self.CONFIG, reply)):
+                        call(unit)
+                    self.assertEqual(self.row(*self.CONFIG), self.CONFIG)
+                    self.assertTrue(self.row("is_online")["is_online"], "the reply itself was stored")
+
+    def test_a_reply_without_confirmed_state_leaves_newer_settings_alone(self) -> None:
+        """An agent whose indoor unit does not answer changes no setting, also not back to the old copy."""
+        unit: ACUnit = ACUnit.objects.get(slug=self.slug)
+        changes: Dict[str, Any] = {"power": "ON", "mode": "HEAT", "target_temp": 26.0, "room_temp": 19.0}
+        with patch.object(agent_client, "_http_json", self.agent(changes, agent_payload(connected=False))):
+            agent_client.send_unit_command(unit, {"power": "OFF"})
+        self.assertEqual(self.row(*changes), changes)
+        self.assertFalse(self.row("cn105_connected")["cn105_connected"])
+
+    def test_a_poll_older_than_the_row_is_not_stored(self) -> None:
+        """A command confirmed after the poll had started wins over the poll's reply and over its failure."""
+        newer: Dict[str, Any] = {"power": "ON", "target_temp": 27.0, "last_error": "", "is_online": True}
+        os.environ["AC_FALLBACK_SIMULATOR"] = "0"
+        for reply in (agent_payload(power="OFF"), TimeoutError("timed out"), ConnectionRefusedError()):
+            for parallel in (True, False):
+                with self.subTest(reply=repr(reply)[:30], parallel=parallel):
+                    ACUnit.objects.filter(slug=self.slug).update(power="OFF", target_temp=20.0, last_synced_at=None)
+                    unit: ACUnit = ACUnit.objects.get(slug=self.slug)
+                    # Later than any clock reading of this poll, as another process would have stored it meanwhile.
+                    synced: Dict[str, Any] = {"last_synced_at": timezone.now() + timedelta(seconds=60)}
+                    # The pool thread has no access to the test's transaction, so the row changes in this thread.
+                    real_ask: Callable[..., Any] = agent_client._ask_at_once
+
+                    def ask(calls: Any, deadline: float) -> Any:
+                        """Run the calls, then store the newer row before the replies are.
+
+                        Args:
+                            calls: The agent calls.
+                            deadline: Their deadline.
+
+                        Returns:
+                            The replies.
+
+                        """
+                        replies: Any = real_ask(calls, deadline)
+                        ACUnit.objects.filter(slug=self.slug).update(**newer, **synced)
+                        return replies
+
+                    if parallel:
+                        side_effect: Any = [reply] if isinstance(reply, dict) else reply
+                        with (
+                            patch.object(agent_client, "_http_json", side_effect=side_effect),
+                            patch.object(agent_client, "_ask_at_once", ask),
+                        ):
+                            (returned,) = agent_client.fetch_units_state([unit])
+                    else:
+                        with patch.object(agent_client, "_http_json", self.agent({**newer, **synced}, reply)):
+                            returned = agent_client.fetch_unit_state(unit)
+                    self.assertEqual(self.row(*newer), newer)
+                    self.assertEqual({name: getattr(returned, name) for name in newer}, newer)
+
+    def test_a_poll_newer_than_the_row_is_stored(self) -> None:
+        """Settings confirmed before the poll started do not hold its reply back."""
+        ACUnit.objects.filter(slug=self.slug).update(
+            power="ON", last_synced_at=timezone.now() - timedelta(milliseconds=1)
+        )
+        with patch.object(agent_client, "_http_json", return_value=agent_payload(power="OFF")):
+            agent_client.fetch_unit_state(ACUnit.objects.get(slug=self.slug))
+        self.assertEqual(self.row("power"), {"power": "OFF"})
+
+
+class SetpointStepTests(WebUIApiTestBase):
+    """The setpoint step an agent reports is stored with the settings and served to the page."""
+
+    def refresh(self, **state: Any) -> Any:
+        """Refresh the unit against an agent whose state has the given extra values.
+
+        Args:
+            **state: Values to put into the agent's `state`.
+
+        Returns:
+            The `target_temp_step` the overview then has.
+
+        """
+        reply: Dict[str, Any] = agent_payload()
+        reply["state"].update(state)
+        with patch.object(agent_client, "_http_json", return_value=reply):
+            overview: Dict[str, Any] = self.client.get("/api/overview?refresh=1").json()
+        return next(u for u in overview["units"] if u["slug"] == self.slug)["target_temp_step"]
+
+    def test_only_half_and_whole_degrees_are_accepted(self) -> None:
+        """1 and 0.5 are stored; an agent that sends nothing or anything else counts as 0.5."""
+        self.assertEqual(self.client.get("/api/overview").json()["units"][0]["target_temp_step"], 0.5)
+        for sent, stored in (
+            (1.0, 1.0), (1, 1.0), (0.5, 0.5), (0.1, 0.5), (2, 0.5), (0, 0.5), (True, 0.5), ("1.0", 0.5), (None, 0.5),
+            ([1.0], 0.5), (float("nan"), 0.5),
+        ):  # fmt: skip
+            with self.subTest(sent=sent):
+                self.assertEqual(self.refresh(target_temp_step=1.0), 1.0)
+                self.assertEqual(self.refresh(target_temp_step=sent), stored)
+        self.assertEqual(self.refresh(target_temp_step=1.0), 1.0)
+        self.assertEqual(self.refresh(), 0.5)
+
+    def test_a_reply_without_confirmed_state_keeps_the_step(self) -> None:
+        """A restarted agent that has not heard its indoor unit yet reports its own default, which is not stored."""
+        self.assertEqual(self.refresh(target_temp_step=1.0), 1.0)
+        self.assertEqual(self.refresh(target_temp_step=0.5, connected=False), 1.0)
+
+
+class SimulatorCreationTests(WebUIApiTestBase):
+    """The development server's threads share one simulator per unit."""
+
+    def test_two_threads_get_the_same_simulator(self) -> None:
+        """Two requests that need a unit's simulator at the same time create it once."""
+        unit: ACUnit = ACUnit.objects.get(slug=self.slug)
+        created: list[AgentRuntime] = []
+        both: threading.Barrier = threading.Barrier(2, timeout=10.0)
+
+        def slow_runtime(**kwargs: Any) -> AgentRuntime:
+            """Create a simulator slowly enough for the other thread to look for one meanwhile.
+
+            Args:
+                **kwargs: `AgentRuntime` options.
+
+            Returns:
+                The simulator.
+
+            """
+            created.append(AgentRuntime(**kwargs))
+            time.sleep(0.3)
+            return created[-1]
+
+        def ask() -> AgentRuntime:
+            """Ask for the simulator together with the other thread.
+
+            Returns:
+                The simulator.
+
+            """
+            both.wait()
+            return agent_client._get_local_simulator(unit)
+
+        with (
+            patch.object(agent_client, "AgentRuntime", slow_runtime),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first, second = [future.result() for future in [pool.submit(ask), pool.submit(ask)]]
+        self.assertEqual(len(created), 1)
+        self.assertIs(first, second)
+
+
+class SlowServer(BaseHTTPRequestHandler):
+    """Stand-in for an agent and for the WebUI: answers every GET after `delay` seconds."""
+
+    delay: float = 0.0
+
+    def do_GET(self) -> None:  # noqa: N802
+        """Send one body that satisfies both the agent client and the smoke check."""
+        time.sleep(type(self).delay)
+        body: bytes = json.dumps({"title": "Mitsubishi CN105", "units": [], "meta": {}}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Log nothing.
+
+        Args:
+            format: Message format.
+            *args: Message arguments.
+
+        """
+
+
+class AgentConnectionTests(TestCase):
+    """How the WebUI opens its connections to the Pis, and the smoke check its own to the WebUI."""
+
+    def setUp(self) -> None:
+        """Serve on loopback, point the proxy variables at a port where nothing listens and drop urllib's opener."""
+        server: ThreadingHTTPServer = ThreadingHTTPServer(("127.0.0.1", 0), SlowServer)
+        thread: threading.Thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        )
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.url: str = f"http://127.0.0.1:{server.server_port}"
+        proxy: Dict[str, str] = dict.fromkeys(
+            ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"), "http://127.0.0.1:9"
+        )
+        self.enterContext(patch.dict(os.environ, {**proxy, "no_proxy": "", "NO_PROXY": ""}))
+        # urllib keeps the opener of its first `urlopen`, with the proxies of that moment.
+        self.enterContext(patch("urllib.request._opener", None))
+
+    def test_proxy_variables_are_ignored(self) -> None:
+        """Calls to an agent and the smoke check go straight to their host."""
+        self.assertEqual(REAL_HTTP_JSON("GET", f"{self.url}/api/state")["units"], [])
+        run_smoke_check(self.url)
+
+    def test_connecting_has_its_own_shorter_limit_and_reads_keep_the_full_one(self) -> None:
+        """A connection is given 4 s, or the call's own timeout when shorter; each read has the call's timeout."""
+        limits: list[Any] = []
+        sockets: list[socket.socket] = []
+        real_connect: Callable[..., socket.socket] = socket.create_connection
+
+        def connect(address: Any, timeout: Any = None, source_address: Any = None) -> socket.socket:
+            """Record the limit, then connect.
+
+            Args:
+                address: Host and port.
+                timeout: The limit for connecting.
+                source_address: Local address.
+
+            Returns:
+                The connected socket.
+
+            """
+            limits.append(timeout)
+            sockets.append(real_connect(address, timeout, source_address))
+            return sockets[-1]
+
+        read_limits: list[Any] = []
+        real_getresponse: Callable[..., Any] = HTTPConnection.getresponse
+
+        def getresponse(connection: HTTPConnection) -> Any:
+            """Record the socket's timeout when the reply is about to be read.
+
+            Args:
+                connection: The connection.
+
+            Returns:
+                The response.
+
+            """
+            read_limits.append(connection.sock.gettimeout())
+            return real_getresponse(connection)
+
+        with (
+            patch("socket.create_connection", connect),
+            patch.object(HTTPConnection, "getresponse", getresponse),
+        ):
+            for timeout in (11.0, 9.0, 2.5):
+                REAL_HTTP_JSON("GET", f"{self.url}/api/state", timeout=timeout)
+        self.assertEqual(limits, [4.0, 4.0, 2.5])
+        self.assertEqual(read_limits, [11.0, 9.0, 2.5])
+
+    def test_a_reply_slower_than_the_connect_limit_is_still_read(self) -> None:
+        """With 0.3 s to connect, a reply that takes 0.8 s arrives within the call's 10 s."""
+        with patch.object(SlowServer, "delay", 0.8), patch.object(agent_client, "CONNECT_TIMEOUT_SECONDS", 0.3):
+            self.assertEqual(REAL_HTTP_JSON("GET", f"{self.url}/api/state", timeout=10.0)["units"], [])
+
+    def test_a_pi_that_is_off_and_one_that_is_silent_are_told_apart(self) -> None:
+        """The message names the limit that ran out: 4 s to connect, or the call's own timeout for the reply."""
+        unit: ACUnit = ACUnit(slug="den", name="Den", host="127.0.0.1", port=int(self.url.rsplit(":", 1)[1]))
+        unit.save()
+        with patch("socket.create_connection", side_effect=TimeoutError("timed out")):
+            agent_client.send_unit_command(unit, {"power": "ON"})
+        self.assertEqual(
+            unit.last_error,
+            f"Command failed: Unreachable at 127.0.0.1:{unit.port} (connection timed out after 4 s)",
+        )
+        with patch.object(SlowServer, "delay", 1.5), patch.object(agent_client, "DEFAULT_TIMEOUT_SECONDS", 0.5):
+            agent_client.fetch_unit_state(unit, refresh=False)
+        self.assertEqual(
+            unit.last_error,
+            f"Poll failed: Timed out at 127.0.0.1:{unit.port}: the agent accepted the connection but sent no reply "
+            "within 0.5 s",
+        )
 
 
 class UnreportedWideVaneTests(WebUIApiTestBase):

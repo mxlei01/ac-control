@@ -10,6 +10,7 @@ node, so those guards never go unchecked.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -468,7 +469,7 @@ class DashboardScriptTests(WebUIApiTestBase):
         token: str = match.group(1)
         posts: List[Dict[str, Any]] = [r for r in result["requests"] if r["method"] == "POST"]
         endpoints: set[str] = {r["url"].rsplit("/", 1)[-1] for r in posts}
-        self.assertEqual(endpoints, {"toggle", "ota-update", "update", "ota-update-all", "sync-config"})
+        self.assertEqual(endpoints, {"ota-update", "update", "ota-update-all", "sync-config"})
         for req in posts:
             with self.subTest(url=req["url"]):
                 self.assertEqual(req["headers"].get("X-CSRFToken"), token)
@@ -518,7 +519,7 @@ class DashboardScriptTests(WebUIApiTestBase):
               h.byId("btn-sync-config").click(); await h.flush();
               out.sync500 = { notice: h.notice(), buttons: h.grid().querySelectorAll("button").length };
 
-              h.respond = (req) => req.url.endsWith("/toggle")
+              h.respond = (req) => req.url.endsWith("/update")
                 ? { networkError: "Failed to fetch" } : h.server.respond(req);
               h.button({ slug, action: "toggle" }).click(); await h.flush();
               out.network = { notice: h.notice() };
@@ -534,8 +535,8 @@ class DashboardScriptTests(WebUIApiTestBase):
               h.button({ slug, field: "mode", value: "DRY" }).click(); await h.flush();
               out.badRequest = { notice: h.notice() };
 
-              const down = "Toggle failed: Unreachable at 127.0.0.1:8081 (connection refused)";
-              h.respond = (req) => req.url.endsWith("/toggle")
+              const down = "Command failed: Unreachable at 127.0.0.1:8081 (connection refused)";
+              h.respond = (req) => req.url.endsWith("/update")
                 ? { json: { ok: false, error: down, unit: Object.assign({}, unit, { is_online: false,
                     last_error: down }), logs: [] } }
                 : h.server.respond(req);
@@ -564,7 +565,7 @@ class DashboardScriptTests(WebUIApiTestBase):
         self.assertIn("Failed to fetch", result["network"]["notice"]["text"])
         self.assertGreaterEqual(result["network"]["reloads"], 1, "timed reloads go on after a network error")
         self.assertIn("mode must be one of", result["badRequest"]["notice"]["text"])
-        self.assertIn("Toggle failed: Unreachable", result["agentDown"]["notice"]["text"])
+        self.assertIn("Command failed: Unreachable", result["agentDown"]["notice"]["text"])
         self.assertIn("notice-error", result["agentDown"]["notice"]["className"])
         self.assertIn("Offline: Pi not reachable", result["agentDown"]["card"])
         self.assertTrue(result["dismissed"]["notice"]["hidden"])
@@ -670,6 +671,8 @@ class DashboardScriptTests(WebUIApiTestBase):
                 { ok: true, new_version: "aaaa11112222", restarting: true },
                 { ok: true, new_version: "bbbb11112222", restarting: false, restart_skipped_reason: "mock mode" },
                 { ok: true, new_version: "cccc11112222", restarting: false },
+                { ok: true, new_version: "dddd11112222", restarting: true, updated_files: ["cn105.py"] },
+                { ok: true, new_version: "eeee11112222", restarting: true, updated_files: [] },
               ];
               const messages = [];
               for (const ota of replies) {
@@ -682,11 +685,13 @@ class DashboardScriptTests(WebUIApiTestBase):
             }
             """
         )
-        restarting, skipped, silent = result["messages"]
+        restarting, skipped, silent, changed, known = result["messages"]
         self.assertIn("version aaaa11112222", restarting)
         self.assertIn("Its agent restarts now.", restarting)
         self.assertIn("Restart skipped: mock mode.", skipped)
         self.assertNotIn("restart", silent.lower())
+        self.assertIn("OTA pushed (version dddd11112222). Its agent restarts now.", changed)
+        self.assertIn("OTA pushed (version eeee11112222, already installed). Its agent restarts now.", known)
 
     def test_fahrenheit_mode_steps_whole_degrees(self) -> None:
         """In Fahrenheit the setpoint steps by whole degrees within 16-31 C."""
@@ -722,6 +727,108 @@ class DashboardScriptTests(WebUIApiTestBase):
         self.assertEqual(result["down"], ["87°F", "86°F", "85°F"])
         for value in result["sent"]:
             self.assertTrue(16.0 <= value <= 31.0 and value * 2 == int(value * 2), value)
+
+    def test_the_power_button_asks_for_the_state_it_offers(self) -> None:
+        """The button sends OFF from a card that shows ON and ON from one that shows OFF, never "the other state"."""
+        result: Any = self.run_script(
+            """
+            async function scenario(h) {
+              const [first, second] = h.server.state.units;
+              first.power = "ON";
+              second.power = "OFF";
+              await h.start();
+              // The remote control switches both units after the page has loaded.
+              first.power = "OFF";
+              second.power = "ON";
+              for (const unit of [first, second]) {
+                h.button({ slug: unit.slug, action: "toggle" }).click(); await h.flush();
+              }
+              return { posts: h.posts().map((r) => [r.url, JSON.parse(r.body)]), slugs: [first.slug, second.slug],
+                power: [first.power, second.power],
+                pressed: [first, second].map((u) => h.button({ slug: u.slug, action: "toggle" })
+                  .getAttribute("aria-pressed")) };
+            }
+            """
+        )
+        first, second = result["slugs"]
+        self.assertEqual(
+            result["posts"],
+            [[f"/api/units/{first}/update", {"power": "OFF"}], [f"/api/units/{second}/update", {"power": "ON"}]],
+        )
+        self.assertEqual(result["power"], ["OFF", "ON"])
+        self.assertEqual(result["pressed"], ["false", "true"])
+
+    def single_taps(self, step: float, fahrenheit: bool, temps: List[float]) -> Dict[str, List[float]]:
+        """Tap + once and - once from each setpoint and return the setpoints the card asks for.
+
+        Args:
+            step: The unit's `target_temp_step`.
+            fahrenheit: Whether the dashboard shows Fahrenheit.
+            temps: Setpoints to start from, in Celsius.
+
+        Returns:
+            `up` and `down`: the requested setpoints, or the start value where the tap sent nothing.
+
+        """
+        return self.run_script(
+            """
+            async function scenario(h) {
+              const [step, fahrenheit, temps] = %s;
+              const unit = h.server.state.units[0];
+              unit.target_temp_step = step;
+              await h.start();
+              if (fahrenheit) h.byId("btn-unit-toggle").click();
+              const out = {};
+              for (const [name, sign] of [["up", "+"], ["down", "-"]]) {
+                out[name] = [];
+                for (const start of temps) {
+                  unit.target_temp = start;
+                  h.byId("btn-refresh").click(); await h.flush();
+                  const before = h.posts().length;
+                  h.button({ slug: unit.slug, action: "temp-step" }, sign).click(); await h.flush();
+                  const sent = h.posts().slice(before).map((r) => JSON.parse(r.body).target_temp);
+                  out[name].push(sent.length ? sent[sent.length - 1] : start);
+                }
+              }
+              return out;
+            }
+            """
+            % json.dumps([step, fahrenheit, temps])
+        )
+
+    def test_a_tap_on_a_unit_with_half_degrees_moves_half_a_degree_or_one_fahrenheit(self) -> None:
+        """From every setpoint: 0.5 C in Celsius, the nearest half degree to one F more or less in Fahrenheit."""
+        temps: List[float] = [
+            16.0, 16.5, 17.0, 17.5, 18.0, 18.5, 19.0, 19.5, 20.0, 20.5, 21.0, 21.5, 22.0, 22.5, 23.0, 23.5,
+            24.0, 24.5, 25.0, 25.5, 26.0, 26.5, 27.0, 27.5, 28.0, 28.5, 29.0, 29.5, 30.0, 30.5, 31.0,
+        ]  # fmt: skip
+        self.assertEqual(self.single_taps(0.5, False, temps), {"up": [*temps[1:], 31.0], "down": [16.0, *temps[:-1]]})
+        self.assertEqual(
+            self.single_taps(0.5, True, temps),
+            {
+                "up": [
+                    16.5, 17.0, 18.0, 18.5, 18.5, 19.0, 19.5, 20.0, 20.5, 21.0, 21.5, 22.0, 23.0, 23.5, 23.5, 24.0,
+                    24.5, 25.0, 25.5, 26.0, 26.5, 27.0, 28.0, 28.5, 28.5, 29.0, 29.5, 30.0, 30.5, 31.0, 31.0,
+                ],
+                "down": [
+                    16.0, 16.0, 16.5, 17.0, 17.0, 18.0, 18.5, 19.0, 19.5, 20.0, 20.5, 21.0, 21.5, 22.0, 22.0, 23.0,
+                    23.5, 24.0, 24.5, 25.0, 25.5, 26.0, 26.5, 27.0, 27.0, 28.0, 28.5, 29.0, 29.5, 30.0, 30.5,
+                ],
+            },
+        )  # fmt: skip
+
+    def test_a_tap_on_a_whole_degree_unit_moves_a_whole_degree(self) -> None:
+        """In both display units one tap moves such a unit to the next whole degree C, within 16 to 31."""
+        temps: List[float] = [float(celsius) for celsius in range(16, 32)]
+        for fahrenheit in (False, True):
+            with self.subTest(fahrenheit=fahrenheit):
+                self.assertEqual(
+                    self.single_taps(1.0, fahrenheit, temps),
+                    {
+                        "up": [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 31],
+                        "down": [16, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+                    },
+                )
 
     def test_card_shows_the_led_and_no_switch_control(self) -> None:
         """The GPIO strip shows the LED state and Push OTA only, even for a unit row that still has old switch keys."""
@@ -870,7 +977,7 @@ class DashboardScriptTests(WebUIApiTestBase):
               ];
               await h.start();
               const slug = st.units[0].slug;
-              h.respond = (req) => req.url.endsWith("/toggle")
+              h.respond = (req) => req.url.endsWith("/update")
                 ? { json: { ok: false, error: `Toggle failed: ${evil}`, logs: st.logs } } : h.server.respond(req);
               h.button({ slug, action: "toggle" }).click(); await h.flush();
               const items = (id) => h.byId(id).innerHTML.split('class="list-item').slice(1).map(h.text);
@@ -1124,7 +1231,7 @@ class DashboardScriptTests(WebUIApiTestBase):
         self.assertIn(result["after"]["label"], ("POWER ON", "POWER OFF"))
         self.assertIsNone(result["after"]["locked"])
         self.assertIn("did not answer within 40 s", result["after"]["notice"]["text"])
-        self.assertEqual(result["after"]["aborted"], [f"/api/units/{slug}/toggle"])
+        self.assertEqual(result["after"]["aborted"], [f"/api/units/{slug}/update"])
         self.assertGreaterEqual(result["reloadsAfter"], 1, "timed reloads resume")
         self.assertTrue(result["everyRequestHasASignal"])
 
@@ -1328,6 +1435,13 @@ class DashboardScriptSourceTests(unittest.TestCase):
 
 class DashboardTemplateTests(WebUIApiTestBase):
     """Static parts of the dashboard page."""
+
+    def test_page_brings_its_own_icon(self) -> None:
+        """The icon is in the page itself, so that no browser asks for `/favicon.ico`."""
+        page: str = self.client.get("/").content.decode("utf-8")
+        icons: List[str] = re.findall(r'<link rel="icon" type="image/png" href="data:image/png;base64,([^"]+)">', page)
+        self.assertEqual(len(icons), 1)
+        self.assertEqual(base64.b64decode(icons[0], validate=True)[:8], bytes.fromhex("89504e470d0a1a0a"))
 
     def test_page_has_a_message_region_and_says_schedules_are_not_run(self) -> None:
         """The page has a message region and says schedules are not executed."""

@@ -20,6 +20,15 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from ac_control.ac_manager.config_loader import get_home_config_metadata, sync_from_home_config
 from ac_control.ac_manager.models import ACSchedule, ACUnit, CommandLog
 
+# The units.yaml entry printed on guide page 21, which the builder types in place of the starter's two units.
+GUIDE_UNITS: str = """
+units:
+  - slug: "living-room"
+    name: "Living Room AC"
+    host: "ac-living-room.local"
+    port: 8081
+"""
+
 EXAMPLE_HOME: Path = Path(__file__).resolve().parents[1] / "examples" / "ac-control-home"
 
 UNITS_KEEP_AND_GONE: str = """
@@ -123,6 +132,20 @@ class HomeConfigSyncTests(TestCase):
         self.assertTrue(ACUnit.objects.get(slug="keep").enabled)
         self.assertEqual(CommandLog.objects.filter(unit__slug="gone").count(), 1)
         self.assertEqual(list(ACSchedule.objects.values_list("name", flat=True)), ["Keep Night"])
+
+    def test_the_starters_schedules_sync_with_the_guides_units(self) -> None:
+        """A builder who types guide page 21's `units:` and keeps the starter's schedules.yaml gets a working home."""
+        self.write("units.yaml", GUIDE_UNITS)
+        self.write("schedules.yaml", (EXAMPLE_HOME / "schedules.yaml").read_text(encoding="utf-8"))
+        counts = sync_from_home_config()
+        self.assertEqual((counts["units"], counts["schedules"]), (1, 2))
+        self.assertEqual(
+            list(ACSchedule.objects.values_list("name", "unit__slug", "time_of_day", "power")),
+            [
+                ("Living Room Morning Off", "living-room", "07:30", "OFF"),
+                ("Living Room Night Quiet Cool", "living-room", "22:30", "ON"),
+            ],
+        )
 
     def test_renamed_unit_and_schedule_replace_the_old_rows(self) -> None:
         """Renamed units and schedules replace their old rows."""
@@ -587,6 +610,10 @@ class SwitchFieldMigrationTests(TransactionTestCase):
     BEFORE: list[tuple[str, str]] = [("ac_manager", "0002_acunit_cn105_connected")]
     AFTER: list[tuple[str, str]] = [("ac_manager", "0003_remove_acunit_button_fields")]
 
+    def setUp(self) -> None:
+        """Bring the test database back to the newest migration afterwards."""
+        self.addCleanup(call_command, "migrate", "ac_manager", verbosity=0)
+
     def columns(self) -> set[str]:
         """Return the column names of the unit table.
 
@@ -621,12 +648,37 @@ class SwitchFieldMigrationTests(TransactionTestCase):
         executor = MigrationExecutor(connection)
         executor.migrate(self.AFTER)
         self.assertEqual(self.columns() & {"button_gpio", "button_press_count"}, set())
-        unit: ACUnit = ACUnit.objects.get(slug="den")
+        new_apps: Any = executor.loader.project_state(self.AFTER).apps
+        unit: Any = new_apps.get_model("ac_manager", "ACUnit").objects.get(slug="den")
         self.assertEqual(
             (unit.name, unit.host, unit.led_gpio, unit.power, unit.target_temp, unit.cn105_connected),
             ("Den", "192.0.2.40", 17, "ON", 23.5, True),
         )
         # Old log rows are history and stay as they were written.
-        log: CommandLog = CommandLog.objects.get(unit=unit)
+        log: Any = new_apps.get_model("ac_manager", "CommandLog").objects.get(unit=unit)
         self.assertEqual(log.source, "button (GPIO27)")
-        self.assertNotIn("button_press_count", unit.to_dict())
+
+
+class SetpointStepMigrationTests(TransactionTestCase):
+    """Migration 0004 adds the setpoint step, and the version before it still works on the migrated database."""
+
+    BEFORE: list[tuple[str, str]] = [("ac_manager", "0003_remove_acunit_button_fields")]
+    AFTER: list[tuple[str, str]] = [("ac_manager", "0004_acunit_target_temp_step")]
+
+    def setUp(self) -> None:
+        """Bring the test database back to the newest migration afterwards."""
+        self.addCleanup(call_command, "migrate", "ac_manager", verbosity=0)
+
+    def test_old_rows_and_rows_added_by_the_older_version_step_half_a_degree(self) -> None:
+        """A stored unit and one the older version adds after the migration both get 0.5."""
+        executor: MigrationExecutor = MigrationExecutor(connection)
+        executor.migrate(self.BEFORE)
+        older: Any = executor.loader.project_state(self.BEFORE).apps.get_model("ac_manager", "ACUnit")
+        older.objects.create(slug="den", name="Den", target_temp=23.5)
+
+        MigrationExecutor(connection).migrate(self.AFTER)
+        older.objects.create(slug="attic", name="Attic", target_temp=19.0)
+        self.assertEqual(
+            list(ACUnit.objects.order_by("slug").values_list("slug", "target_temp", "target_temp_step")),
+            [("attic", 19.0, 0.5), ("den", 23.5, 0.5)],
+        )

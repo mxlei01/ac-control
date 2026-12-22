@@ -6,8 +6,8 @@
 # ("ON"/"OFF"), mode, target_temp, fan_speed and vane.
 
 schedules:
-  - name: "Bedroom Night Quiet Cool"
-    unit_slug: "master-bedroom"
+  - name: "Living Room Night Quiet Cool"
+    unit_slug: "living-room"
     time: "22:30"
     days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     enabled: true
@@ -18,8 +18,8 @@ schedules:
       fan_speed: "QUIET"
       vane: "2"
 
-  - name: "Bedroom Morning Off"
-    unit_slug: "master-bedroom"
+  - name: "Living Room Morning Off"
+    unit_slug: "living-room"
     time: "07:30"
     days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
     enabled: true

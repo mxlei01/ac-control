@@ -264,11 +264,16 @@ class ACState:
     (`MitsubishiCN105`) starts with both names listed, except in mock mode, where the simulator supplies both
     readings and the list stays empty; a bare `ACState()` lists none. The list is replaced, never changed in
     place, so a state serialised meanwhile never sees it half-built.
+
+    `target_temp_step` is the setpoint step the unit's last settings reply shows it can hold, in C: 0.5 when the
+    reply used the half-degree byte or its one-byte setpoint carried the half-degree bit `0x10`, else 1.0. It is
+    0.5 until a settings reply has been decoded, and always in mock mode.
     """
 
     power: str = "OFF"
     mode: str = "COOL"
     target_temp: float = 22.0
+    target_temp_step: float = 0.5
     room_temp: float = 24.0
     fan_speed: str = "AUTO"
     vane: str = "AUTO"
@@ -831,6 +836,7 @@ class MitsubishiCN105:
             # the next temperature command; whether it flags its wide vane (data byte 10's high nibble 0x8)
             # decides bit 0x80 in the next wide-vane command. Every settings reply decides both again.
             self._temp_mode = bool(resp[5 + 11] & 0x80)
+            self.state.target_temp_step = 0.5 if self._temp_mode or resp[5 + 5] & 0x10 else 1.0
             self._wide_vane_flag = (resp[5 + 10] & 0xF0) == WIDE_VANE_FLAG
         return resp
 
