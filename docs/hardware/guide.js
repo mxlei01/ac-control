@@ -140,9 +140,11 @@ function startGuide() {
     storageNote();
   }
   function storageNote() {
-    $("storage").textContent = persistent
-      ? "Saved in this browser only. Export the check log before moving or replacing this file."
-      : "Local storage unavailable. Export the check log before closing this tab.";
+    $("storage").textContent = !persistent
+      ? "Local storage unavailable. Export the check log before closing this tab."
+      : location.protocol === "file:"
+        ? "Saved in this browser only. Export the check log before moving or replacing this file."
+        : "Saved in this browser only. Export the check log when you stop: Safari deletes it after seven days without a visit.";
   }
   // Take over what another tab wrote. This tab keeps its own controller. Writing here would make two tabs
   // answer each other without end.

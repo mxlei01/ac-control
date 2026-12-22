@@ -2387,9 +2387,56 @@ def test_ci_points_the_starter_at_the_checkout_and_stops_if_nothing_was_replaced
     assert commands[swaps[0] + 1] == 'grep -Fq "file://$GITHUB_WORKSPACE" pyproject.toml'
 
 
+def test_website_holds_the_guide_alone(tmp_path: Path) -> None:
+    """The site's first page is the committed guide, byte for byte, and nothing else is uploaded."""
+    _, job = find_job("publish")
+    guide: Path = Path("docs/hardware/ac-control-soldering-and-setup-guide.html")
+    checkout: Path = tmp_path / "checkout"
+    (checkout / guide).parent.mkdir(parents=True)
+    shutil.copy2(REPO_ROOT / guide, checkout / guide)
+    (checkout / "README.md").write_text("not part of the site\n", encoding="utf-8")
+    assert run_job(job, {}, checkout, tmp_path)
+    uploads: list[dict[str, Any]] = [
+        step for step in job["steps"] if str(step.get("uses", "")).startswith("actions/upload-pages-artifact@")
+    ]
+    assert len(uploads) == 1
+    site: Path = checkout / uploads[0]["with"]["path"]
+    assert [path.relative_to(site).as_posix() for path in sorted(site.rglob("*"))] == ["index.html"]
+    assert (site / "index.html").read_bytes() == (REPO_ROOT / guide).read_bytes()
+
+
+def test_only_master_publishes_the_website() -> None:
+    """A pull request never publishes, and only the publishing job may write to GitHub Pages."""
+    workflow, job = find_job("publish")
+    assert workflow_triggers(workflow) == {
+        "push": {
+            "branches": ["master"],
+            "paths": ["docs/hardware/ac-control-soldering-and-setup-guide.html", ".github/workflows/pages.yml"],
+        },
+        "workflow_dispatch": None,
+    }
+    assert workflow["permissions"] == {"contents": "read"}
+    assert job["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"}
+    assert job["environment"]["name"] == "github-pages"
+    assert workflow["concurrency"] == {"group": "pages", "cancel-in-progress": False}
+    assert [str(step["uses"]).partition("@")[0] for step in job["steps"] if "uses" in step] == [
+        "actions/checkout",
+        "actions/upload-pages-artifact",
+        "actions/deploy-pages",
+    ]
+    for name, other in load_workflows().items():
+        writers: list[str] = [job_id for job_id, any_job in other["jobs"].items() if "permissions" in any_job]
+        assert writers == (["publish"] if other["jobs"].get("publish") else []), name
+
+
 def test_workflow_actions_run_on_node24() -> None:
-    """Checkout and setup-uv are pinned to releases built for the Node 24 runtime."""
-    minimum_major: dict[str, int] = {"actions/checkout": 5, "astral-sh/setup-uv": 7}
+    """Every action is pinned to a release built for the Node 24 runtime."""
+    minimum_major: dict[str, int] = {
+        "actions/checkout": 5,
+        "astral-sh/setup-uv": 7,
+        "actions/upload-pages-artifact": 5,
+        "actions/deploy-pages": 5,
+    }
     seen: set[str] = set()
     for workflow in load_workflows().values():
         for job in workflow["jobs"].values():
