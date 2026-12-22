@@ -77,7 +77,7 @@ The circuit, and the way the case is fixed to the outside of the indoor unit, fo
 ## The software
 
 - **Installable Python package (`src/ac_control/`)**, built with `uv_build`, with these command-line entry points:
-  - `ac-control-webui`: runs `migrate --noinput`, `sync_home_config`, and single-worker Gunicorn (`--workers 1 --worker-class gthread --threads 1`) with WhiteNoise serving static assets. Its worker timeout (`--timeout` or `WEBUI_TIMEOUT`, 30 s by default) replaces a worker process that hangs; it does not end a request that takes long. Refresh Status, Sync and OTA Update All limit themselves to about 25 s.
+  - `ac-control-webui`: runs `migrate --noinput`, `sync_home_config`, and single-worker Gunicorn (`--workers 1 --worker-class gthread --threads 8`) with WhiteNoise serving static assets. The threads wait for browsers; the application handles one request at a time. Its worker timeout (`--timeout` or `WEBUI_TIMEOUT`, 30 s by default) replaces a worker process that hangs; it does not end a request that takes long. Refresh Status, Sync and OTA Update All limit themselves to about 25 s.
   - `ac-control-manage`: runs Django management commands (`sync_home_config`, `poll_units`, `push_ota`, and the others).
   - `ac-control-agent`: the Pi agent, which speaks CN105 at `2400 8E1` on `/dev/serial0` (9600 for indoor-unit families that answer only there: `--baud 9600` or `RPI_AGENT_BAUD=9600`), drives the status LED on GPIO17 and serves an HTTP API with OTA updates on port 8081. It needs only the standard library plus `pyserial` and `gpiozero`, and also runs standalone at `/opt/ac-control/rpi_agent` without Django.
   - `ac-control-smoke`: checks the dashboard HTML, the static JavaScript and `/api/overview`.

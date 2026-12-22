@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
@@ -53,9 +54,20 @@ def get_overview(port: int, timeout: float) -> Any:
         return json.loads(resp.read().decode("utf-8"))
 
 
+# What clients that hold up nobody else have sent so far: nothing (a browser's spare connection), a request cut off in
+# its headers, and one whose body never comes.
+STALLED_REQUESTS: tuple[bytes, ...] = (
+    b"",
+    b"",
+    b"",
+    b"GET /api/overview HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Cut",
+    b"POST /api/units/den/update HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 15\r\n\r\n",
+)
+
+
 @pytest.mark.parametrize("options", [[], ["--dev"]], ids=["gunicorn", "dev"])
-def test_a_connection_that_sends_nothing_does_not_hold_up_other_requests(options: list[str], tmp_path: Path) -> None:
-    """A browser's spare connection stays silent; the overview still arrives long before the old 30 s.
+def test_clients_that_stop_sending_do_not_hold_up_other_requests(options: list[str], tmp_path: Path) -> None:
+    """The overview still arrives while other clients keep their connections open without finishing a request.
 
     Args:
         options: Extra `ac-control-webui` options.
@@ -91,12 +103,14 @@ def test_a_connection_that_sends_nothing_does_not_hold_up_other_requests(options
             except OSError:
                 assert server.poll() is None and time.monotonic() < give_up, log.read_text(encoding="utf-8")
                 time.sleep(0.2)
-        with socket.create_connection(("127.0.0.1", port), timeout=5.0):
-            # Let the server take the silent connection first.
+        with contextlib.ExitStack() as stalled:
+            for sent in STALLED_REQUESTS:
+                client: socket.socket = stalled.enter_context(socket.create_connection(("127.0.0.1", port), 5.0))
+                client.sendall(sent)
+            # Let the server take these connections first.
             time.sleep(0.5)
-            started: float = time.monotonic()
-            assert [unit["slug"] for unit in get_overview(port, 20.0)["units"]] == ["den"]
-            assert time.monotonic() - started < 15.0
+            # A single waiting thread would need 5 s for each silent connection and never get past the cut-off request.
+            assert [unit["slug"] for unit in get_overview(port, 10.0)["units"]] == ["den"]
     finally:
         server.terminate()
         try:

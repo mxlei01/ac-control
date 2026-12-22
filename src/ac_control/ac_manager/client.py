@@ -42,8 +42,8 @@ after 4 s at most (`CONNECT_TIMEOUT_SECONDS`). The agent paces CN105 like the re
 Pis are on the home network.
 Refresh Status, Sync Home Config and `poll_units` (`fetch_units_state`) and OTA Update All
 (`push_units_ota_update`) ask the agents in parallel: only the HTTP calls run in a small thread pool;
-every database read and write stays in the calling thread, in the units' order, so the single Gunicorn
-request thread still does all SQLite work. Such a round of calls has a deadline as a whole
+every database read and write stays in the calling thread, in the units' order, and the WebUI handles one
+request at a time (`webui.wsgi`), so SQLite has one writer. Such a round of calls has a deadline as a whole
 (`_poll_deadline`), because a socket timeout bounds each connect and read but not a reply that trickles in.
 
 A reply is stored field by field (`update_fields`), so it never writes back the unit's configuration
@@ -813,8 +813,7 @@ def fetch_units_state(units: Sequence[ACUnit], refresh: bool = True) -> List[ACU
     thread is left to finish on its own; a unit whose call had not started is stored as not asked.
     The pool threads fetch the JSON, including an HTTP error reply's body, so nothing waits on the
     network afterwards. Every database read and write (storing a reply, a failure, the simulator
-    fallback) happens in the calling thread, unit by unit in the order given, which keeps SQLite on
-    the single Gunicorn request thread.
+    fallback) happens in the calling thread, unit by unit in the order given.
 
     The deadline bounds when this function returns, not when the process can exit: the pool's threads
     are not daemon threads, so a process that ends right after a poll (`ac-control-manage poll_units`,

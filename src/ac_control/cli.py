@@ -153,13 +153,12 @@ def webui_main(argv: Optional[list[str]] = None) -> None:
             bind,
             "--workers",
             "1",
-            # The threaded worker sets a connection that sends nothing (a browser opens spare ones) aside after 5 s;
-            # the sync worker would wait on it until it was killed. Its one thread handles every request, so all
-            # SQLite work stays there.
+            # The threads wait for clients, so a connection that sends nothing (browsers open spare ones) holds up
+            # nobody else. The application itself handles one request at a time (`webui.wsgi.OneRequestAtATime`).
             "--worker-class",
             "gthread",
             "--threads",
-            "1",
+            "8",
             "--timeout",
             timeout,
             "--access-logfile",
