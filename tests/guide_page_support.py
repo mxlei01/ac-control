@@ -63,7 +63,7 @@ function newPen() {
   return new Proxy(own, {get: (t, name) => name in t ? t[name] : () => {}});
 }
 
-function open(width = 1300, protocol = "file:") {
+function open(width = 1300) {
   const ids = {}, heard = {};
   const $ = id => ids[id] ||= new El(id);
   $("manual").textContent = MODEL;
@@ -77,12 +77,11 @@ function open(width = 1300, protocol = "file:") {
       querySelectorAll: selector => selector === "[data-view]" ? views : [],
       addEventListener: listen, visibilityState: "visible"},
     window: {innerWidth: width, addEventListener: listen, scrollTo() {}},
-    location: {hash: "", protocol},
+    location: {hash: ""},
     history: {replaceState() {}},
     localStorage: {
       getItem: () => shared.text,
       setItem(key, text) {
-        if (shared.refuses) throw new Error("no storage");
         assert.equal(key, KEY);
         shared.writes++;
         if (shared.writes > 5000) throw new Error("the tabs answer each other without end");
