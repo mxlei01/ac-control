@@ -347,37 +347,15 @@ assert.equal(phone.$("art").children[0].style.width, "max(min(100%, 1151px), 795
 """)
 
 
-def test_the_note_beside_the_log_says_what_can_delete_it() -> None:
-    """A saved file's log is lost by moving the file. A website's log is deleted by Safari after seven days."""
-    run_page("""
-const note = tab => [tab.$("storage").textContent, (tab.$("log").onclick(), tab.$("drawer-content").textContent)];
-const saved = "Saved in this browser only. Export the check log before moving or replacing this file.";
-const online = "Saved in this browser only. Export the check log when you stop: Safari deletes it after seven days "
-  + "without a visit.";
-for (const [protocol, text] of [["file:", saved], ["https:", online], ["http:", online]]) {
-  const [beside, inside] = note(open(1300, protocol));
-  assert.equal(beside, text);
-  assert.ok(inside.includes(text), protocol);
-}
-const tab = open(390, "https:");
-tab.go(4);
-shared.refuses = true;
-tab.type(tab.fields()[0], "ac-den");
-assert.equal(note(tab)[0], "Local storage unavailable. Export the check log before closing this tab.");
-""")
-
-
-def test_documents_link_the_website_and_the_file_for_use_without_a_network() -> None:
-    """GitHub shows the file's source as text, so whoever wants the file has to download it from its page."""
-    file: str = (
+def test_documents_link_the_guides_page_and_say_how_to_open_it() -> None:
+    """GitHub shows the file's source as text, so the reader has to download it from that page."""
+    url: str = (
         "https://github.com/mxlei01/ac-control/blob/master/docs/hardware/ac-control-soldering-and-setup-guide.html"
     )
     for name in ("README.md", "docs/README.md"):
         text: str = (REPOSITORY / name).read_text(encoding="utf-8")
-        assert text.count("[**Interactive build guide**](https://mxlei01.github.io/ac-control/)") == 1, name
-        assert text.count("ac-control-soldering-and-setup-guide.html)") == text.count(f"]({file})") == 1, name
-        assert "press **Download raw file** and open the saved file in a" in text, name
-        assert "Safari deletes it after seven days without a visit" in text, name
+        assert text.count("ac-control-soldering-and-setup-guide.html)") == text.count(f"]({url})") == 1, name
+        assert "ress **Download raw file** on that page and open the saved file in a" in text, name
 
 
 def test_board_explorer_mirrors_the_underside_and_rings_the_probe_holes() -> None:
